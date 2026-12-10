@@ -98,6 +98,10 @@ let lastRoundId = null;
 let reachedMilestones = new Set();
 let phaserGameInstance = null;
 let phaserSceneRef = null;
+let phaserDetInstance = null;
+let phaserDetScene = null;
+let phaserCipherInstance = null;
+let phaserCipherScene = null;
 let roundTreasureBonus = 0;
 
 const el = (id) => document.getElementById(id);
@@ -186,11 +190,22 @@ function switchView(viewName) {
   el("viewLightsOut").classList.toggle("hidden", viewName !== "lights_out");
   el("viewPipeBridge").classList.toggle("hidden", viewName !== "pipe_bridge");
 
-  if (viewName === "detective_case") renderDetectiveCase(detCaseIdx);
-  if (viewName === "logic_lab") switchLabTab(currentLabTab);
-  if (viewName === "pinhunt" && !phaserGameInstance) mountPhaserGame();
-  if (viewName === "lights_out") initLightsOutLevel(loLevel);
-  if (viewName === "pipe_bridge") initPipeBridgeLevel(pbLevel);
+  if (viewName === "detective_case") {
+    mountDetectiveStage();
+    renderDetectiveCase(detCaseIdx);
+  }
+  if (viewName === "logic_lab") {
+    switchLabTab(currentLabTab);
+  }
+  if (viewName === "pinhunt" && !phaserGameInstance) {
+    mountPhaserGame();
+  }
+  if (viewName === "lights_out") {
+    initLightsOutLevel(loLevel);
+  }
+  if (viewName === "pipe_bridge") {
+    initPipeBridgeLevel(pbLevel);
+  }
   playTone("tap");
   haptic("impact", "light");
 }
@@ -217,26 +232,198 @@ function applyStaticLang() {
   el("lblMyBets").textContent = d.myBets;
 }
 
-/* ================= 板块 B：侦探档案 · 现场推理 (4 个完整独立案件) ================= */
+/* ================= Phaser 侦探雷达舞台 ================= */
+class DetectiveRadarScene extends Phaser.Scene {
+  constructor() {
+    super("DetectiveRadarScene");
+    this.activeSlot = 0;
+  }
+
+  create() {
+    phaserDetScene = this;
+    this.gfx = this.add.graphics();
+    const pGfx = this.make.graphics({ x: 0, y: 0, add: false });
+    pGfx.fillStyle(0xfbbf24, 1);
+    pGfx.fillCircle(4, 4, 4);
+    pGfx.generateTexture("detSpark", 8, 8);
+    pGfx.destroy();
+
+    this.sparks = this.add.particles(0, 0, "detSpark", {
+      emitting: false,
+      speed: { min: 30, max: 140 },
+      angle: { min: 0, max: 360 },
+      scale: { start: 0.85, end: 0 },
+      lifespan: 480
+    });
+
+    this.slots = [];
+    for (let i = 0; i < 4; i++) {
+      const x = 72 + i * 105;
+      const y = 66;
+      const ring = this.add.circle(x, y, 22, 0x1e293b);
+      ring.setStrokeStyle(2, 0x38bdf8, 0.7);
+      const label = this.add.text(x, y, `#${i + 1}`, {
+        fontFamily: "-apple-system, BlinkMacSystemFont, sans-serif",
+        fontSize: "13px",
+        fontStyle: "bold",
+        color: "#E2E8F0"
+      }).setOrigin(0.5);
+      this.slots.push({ ring, label, x, y });
+    }
+  }
+
+  highlightSuspect(idx) {
+    this.activeSlot = idx;
+    this.sparks.explode(10, 72 + idx * 105, 66);
+  }
+
+  triggerSolveFx(ok) {
+    const slot = this.slots[this.activeSlot] || this.slots[0];
+    this.sparks.setParticleTint(ok ? 0x34d399 : 0xef4444);
+    this.sparks.explode(ok ? 28 : 18, slot.x, slot.y);
+    if (!ok) this.cameras.main.shake(180, 0.007);
+  }
+
+  update() {
+    const tSec = this.time.now / 1000;
+    this.gfx.clear();
+    this.gfx.fillStyle(0x0b111e, 1);
+    this.gfx.fillRect(0, 0, 460, 132);
+
+    // 雷达扫掠光束
+    const sweepX = ((tSec * 150) % 480) - 10;
+    this.gfx.fillStyle(0x22d3ee, 0.08);
+    this.gfx.fillRect(sweepX, 0, 28, 132);
+
+    this.slots.forEach((s, idx) => {
+      const isSelected = idx === this.activeSlot;
+      const pulse = isSelected ? 1 + Math.sin(tSec * 7) * 0.08 : 1;
+      s.ring.setScale(pulse);
+      s.ring.setStrokeStyle(isSelected ? 3 : 1.5, isSelected ? 0xfbbf24 : 0x38bdf8, isSelected ? 1 : 0.45);
+      s.ring.setFillStyle(isSelected ? 0x292211 : 0x162033, 1);
+    });
+  }
+}
+
+function mountDetectiveStage() {
+  if (phaserDetInstance) return;
+  phaserDetInstance = new Phaser.Game({
+    type: Phaser.AUTO,
+    parent: "phaserDetective",
+    width: 460,
+    height: 132,
+    backgroundColor: "#0B111E",
+    scene: DetectiveRadarScene
+  });
+}
+
+/* ================= Phaser 密码锁盘舞台 ================= */
+class CipherWheelScene extends Phaser.Scene {
+  constructor() {
+    super("CipherWheelScene");
+    this.spinBoost = 0;
+  }
+
+  create() {
+    phaserCipherScene = this;
+    this.gfx = this.add.graphics();
+    const pGfx = this.make.graphics({ x: 0, y: 0, add: false });
+    pGfx.fillStyle(0x34d399, 1);
+    pGfx.fillCircle(4, 4, 4);
+    pGfx.generateTexture("cSpark", 8, 8);
+    pGfx.destroy();
+
+    this.sparks = this.add.particles(0, 0, "cSpark", {
+      emitting: false,
+      speed: { min: 35, max: 150 },
+      angle: { min: 0, max: 360 },
+      scale: { start: 0.9, end: 0 },
+      lifespan: 500
+    });
+
+    this.wheels = [];
+    for (let i = 0; i < 4; i++) {
+      const x = 95 + i * 90;
+      const y = 66;
+      const dial = this.add.circle(x, y, 24, 0x151e30);
+      dial.setStrokeStyle(2.5, 0x22d3ee, 0.8);
+      const glyph = this.add.text(x, y, "?", {
+        fontFamily: "-apple-system, BlinkMacSystemFont, sans-serif",
+        fontSize: "20px"
+      }).setOrigin(0.5);
+      this.wheels.push({ dial, glyph, x, y });
+    }
+  }
+
+  syncWheels(slotsArr, symList) {
+    this.spinBoost = 1;
+    this.wheels.forEach((w, idx) => {
+      const symIdx = slotsArr[idx];
+      w.glyph.setText(symIdx !== undefined ? symList[symIdx] : "?");
+      this.sparks.explode(8, w.x, w.y);
+    });
+  }
+
+  triggerVerifyFx(solved) {
+    this.spinBoost = 1.6;
+    this.sparks.setParticleTint(solved ? 0x34d399 : 0xfbbf24);
+    for (const w of this.wheels) {
+      this.sparks.explode(solved ? 16 : 9, w.x, w.y);
+    }
+  }
+
+  update(_t, delta) {
+    const dt = delta / 1000;
+    const tSec = this.time.now / 1000;
+    if (this.spinBoost > 0) this.spinBoost = Math.max(0, this.spinBoost - dt * 2.2);
+
+    this.gfx.clear();
+    this.gfx.fillStyle(0x0b101b, 1);
+    this.gfx.fillRect(0, 0, 460, 132);
+
+    this.wheels.forEach((w, idx) => {
+      const rot = tSec * (0.6 + this.spinBoost * 6) * (idx % 2 === 0 ? 1 : -1);
+      w.gfxAngle = rot;
+      this.gfx.lineStyle(2, 0x38bdf8, 0.35);
+      this.gfx.beginPath();
+      this.gfx.arc(w.x, w.y, 29, rot, rot + Math.PI * 0.75);
+      this.gfx.strokePath();
+    });
+  }
+}
+
+function mountCipherStage() {
+  if (phaserCipherInstance) return;
+  phaserCipherInstance = new Phaser.Game({
+    type: Phaser.AUTO,
+    parent: "phaserCipher",
+    width: 460,
+    height: 132,
+    backgroundColor: "#0B101B",
+    scene: CipherWheelScene
+  });
+}
+
+/* ================= 板块 B：侦探档案 · 现场推理 ================= */
 const DETECTIVE_CASES = [
   {
     id: 1,
     title: "档案 #01 · 深海科研站核心密钥失窃案",
     brief: "22:30 科研站主控室断电 4 分钟，存储在钛合金保险柜中的冷核密钥失窃。现场未发现强行破门痕迹，门禁仅在断电前 2 分钟被内部工卡刷开过一次。",
     clues: [
-      "【门禁日志】22:28 主控室门禁被刷开，系统记录当时刷卡人佩戴了抗静电手套（指纹膜失效），但门口湿度传感器测到海水盐分骤升。",
-      "【监控盲区】22:15~22:35 东侧潜水减压舱处于封闭状态，仅有刚结束海底维修的潜水员能从减压舱直通主控室走廊。",
-      "【现场物证】保险柜密码盘 UV 荧光扫描显示，按键 2、5、8、0 上留有微弱的深海荧光藻粉末（仅存在于 300 米外热泉采样区）。"
+      "【门禁日志】22:28 主控室门禁被刷开，系统记录当时刷卡人佩戴了抗静电手套，但门口测到海水盐分骤升。",
+      "【监控盲区】22:15~22:35 东侧潜水减压舱封闭，仅有刚结束海底维修的潜水员能从减压舱直通主控室走廊。",
+      "【现场物证】保险柜密码盘 UV 荧光扫描显示，按键留有微弱深海荧光藻粉末（仅存在于热泉采样区）。"
     ],
     statements: [
-      { who: "陈博士（首席研究员）", text: "22:00 起我一直在 3 楼数据分析室整理热泉样本，22:30 停电时我的电脑还因为没保存数据蓝屏了。" },
-      { who: "林工（潜航器机械师）", text: "我 21:50 就从热泉区返航进减压舱了，22:20 出来后直接回宿舍睡觉，没去过主控室。" },
-      { who: "周秘书（后勤主管）", text: "22:25 我端咖啡路过主控室门口，看见陈博士正急匆匆往 3 楼楼梯跑，当时他手里没拿任何东西。" },
-      { who: "赵警卫（夜间巡逻员）", text: "22:20 我在 1 楼宿舍区查房时，林工的房门反锁着，敲门没人应，直到 22:33 停电恢复后他才气喘吁吁回来。" }
+      { who: "陈博士", suspectIdx: 0, text: "22:00 起我一直在 3 楼数据分析室整理热泉样本，22:30 停电时我的电脑还蓝屏了。" },
+      { who: "林工", suspectIdx: 1, text: "我 21:50 就从热泉区返航进减压舱了，22:20 出来后直接回宿舍睡觉，没去过主控室。" },
+      { who: "周秘书", suspectIdx: 2, text: "22:25 我端咖啡路过主控室门口，看见陈博士正往 3 楼楼梯跑，当时他手里没拿东西。" },
+      { who: "赵警卫", suspectIdx: 3, text: "22:20 我在 1 楼宿舍区查房时，林工的房门反锁着，敲门没人应，直到 22:33 停电恢复后他才气喘吁吁回来。" }
     ],
-    suspects: ["陈博士（首席研究员）", "林工（潜航器机械师）", "周秘书（后勤主管）", "赵警卫（夜间巡逻员）"],
-    times: ["22:15 减压舱开启时", "22:28 门禁刷卡瞬间", "22:32 停电恢复前夕", "22:40 巡逻交接班时"],
-    evidences: ["3楼电脑蓝屏日志", "门口海水盐分与荧光藻粉末", "后勤咖啡杯指纹", "宿舍反锁门栓"],
+    suspects: ["陈博士", "林工", "周秘书", "赵警卫"],
+    times: ["22:15 减压舱开启", "22:28 门禁刷卡瞬间", "22:32 停电恢复前", "22:40 巡逻交接班"],
+    evidences: ["3楼电脑蓝屏日志", "海水盐分与荧光藻", "后勤咖啡杯指纹", "宿舍反锁门栓"],
     ans: { suspect: 1, time: 1, evidence: 1 }
   },
   {
@@ -244,80 +431,152 @@ const DETECTIVE_CASES = [
     title: "档案 #02 · 午夜伯爵古堡红酒毒杀谜局",
     brief: "23:10 富商维克多在书房饮下陈年红酒后中毒身亡。法医确认毒药为遇热迅速挥发、仅在冰镇液体中生效的“寒霜碱”，且从入口到发作固定需要 15 分钟。",
     clues: [
-      "【尸检与酒杯】维克多 23:10 毒发倒地；书房壁炉 22:30 起一直烧着旺火，室温高达 28℃，普通未加冰红酒 5 分钟内就会升温使毒素失效。",
-      "【冰桶记录】22:50 管家刚从地下酒窖取出一桶特制黑冰块送入书房，此后直到 23:10 只有三人进出过书房。",
-      "【通讯账单】22:45 书房座机曾拨出一通 1 分钟的加密外线电话，通话结束后座机听筒被倒扣在底座上。"
+      "【尸检与酒杯】维克多 23:10 毒发；书房壁炉 22:30 起烧着旺火，室温 28℃，未加冰红酒 5 分钟内升温使毒素失效。",
+      "【冰桶记录】22:50 管家刚从酒窖取出一桶黑冰块送入书房，此后直到 23:10 只有数人进出。",
+      "【通讯账单】22:45 书房座机拨出一通 1 分钟加密外线，通话结束后听筒被倒扣在底座上。"
     ],
     statements: [
-      { who: "艾琳（私人律师）", text: "22:48 我进书房让维克多签遗嘱补充协议，他当时只喝了一口加冰红酒，22:52 我离开时他还好好的。" },
-      { who: "马库斯（商业合伙人）", text: "22:55 我去找他核对账目，他正在接电话没理我，桌上酒杯是空的，我待了 2 分钟就走了。" },
-      { who: "管家老亨利", text: "22:50 我送完冰块顺便帮老爷倒满了一杯加冰红酒，23:02 我再次路过门缝时，看见老爷刚举杯把酒喝光。" },
-      { who: "索菲亚（侄女）", text: "23:05 我端着热红茶敲门，老爷说胃不舒服让我把茶放门口，我根本没进过书房。" }
+      { who: "艾琳", suspectIdx: 0, text: "22:48 我进书房让维克多签遗嘱补充协议，他当时只喝了一口加冰红酒，22:52 我离开时他很好。" },
+      { who: "马库斯", suspectIdx: 1, text: "22:55 我去找他核对账目，他正在接电话没理我，桌上酒杯是空的，我待了 2 分钟就走了。" },
+      { who: "管家老亨利", suspectIdx: 2, text: "22:50 我送完冰块顺便帮老爷倒满一杯加冰红酒，23:02 我再次路过门缝时，看见老爷刚举杯喝光。" },
+      { who: "索菲亚", suspectIdx: 3, text: "23:05 我端着热红茶敲门，老爷说胃不舒服让我把茶放门口，我根本没进过书房。" }
     ],
-    suspects: ["艾琳（私人律师）", "马库斯（商业合伙人）", "管家老亨利", "索菲亚（侄女）"],
+    suspects: ["艾琳", "马库斯", "管家老亨利", "索菲亚"],
     times: ["22:48 签署遗嘱时", "22:50 送冰倒酒时", "22:55 核对账目时", "23:05 送热红茶时"],
-    evidences: ["壁炉高温与寒霜碱低温特性", "22:45 座机通话记录", "门口的热红茶杯", "遗嘱补充协议签名"],
+    evidences: ["壁炉高温与寒霜碱特性", "22:45 座机通话记录", "门口的热红茶杯", "遗嘱补充协议"],
     ans: { suspect: 2, time: 1, evidence: 0 }
   },
   {
     id: 3,
     title: "档案 #03 · 跨国拍卖行名画调包事件",
-    brief: "01:00 闭馆巡检发现展厅中央的《星夜手稿》被替换成了高仿赝品。展柜玻璃完好，但展柜底部的重量感应器在 00:42 曾出现过 0.8 秒的归零波动。",
+    brief: "01:00 闭馆巡检发现《星夜手稿》被替换成高仿赝品。展柜玻璃完好，但展柜底部重量感应器在 00:42 出现过 0.8 秒归零波动。",
     clues: [
-      "【重量传感器】真迹画框重 4.20 kg，赝品重 4.18 kg；00:42 传感器归零后恢复为 4.18 kg，说明调包就发生在 00:42。",
-      "【消防通道】00:40 展厅西侧消防门报警器被人为用磁铁短路，但磁铁上残留了一根蓝色羊绒纤维。",
+      "【重量传感器】真迹画框 4.20 kg，赝品 4.18 kg；00:42 传感器归零后恢复为 4.18 kg，调包即发生在 00:42。",
+      "【消防通道】00:40 展厅西侧消防门报警器被磁铁短路，但磁铁上残留一根蓝色羊绒纤维。",
       "【电梯刷卡】00:35~00:50 之间，只有保安队长和修复师的卡刷开过通往展厅的专用电梯。"
     ],
     statements: [
-      { who: "陆修复师（文物专家）", text: "00:36 我坐电梯去展厅取回遗落的放大镜，00:39 就坐同一部电梯下楼了，我穿的是白色防尘实验服。" },
-      { who: "王队长（安保主管）", text: "00:41 我坐电梯上来巡逻，看到西侧消防门虚掩着，过去检查时发现一切正常，00:46 离开。" },
-      { who: "苏小姐（拍卖行策展人）", text: "我 00:10 就下班回家了，不过晚上布展时我确实穿了一件蓝色羊绒大衣，00:20 挂在 1 楼衣帽间。" },
-      { who: "小李（夜班监控员）", text: "00:40 监控画面突然雪花屏 3 分钟，我以为是线路老化，重启后已经 00:44 了。" }
+      { who: "陆修复师", suspectIdx: 0, text: "00:36 我坐电梯去展厅取放大镜，00:39 就坐同一部电梯下楼了，我穿白色防尘实验服。" },
+      { who: "王队长", suspectIdx: 1, text: "00:41 我坐电梯上来巡逻，看到西侧消防门虚掩着，检查后 00:46 离开。" },
+      { who: "苏小姐", suspectIdx: 2, text: "我 00:10 就下班回家了，不过布展时我确实穿了一件蓝色羊绒大衣，00:20 挂在 1 楼衣帽间。" },
+      { who: "小李", suspectIdx: 3, text: "00:40 监控画面突然雪花屏 3 分钟，重启后已经 00:44 了。" }
     ],
-    suspects: ["陆修复师（文物专家）", "王队长（安保主管）", "苏小姐（拍卖行策展人）", "小李（夜班监控员）"],
-    times: ["00:20 衣帽间挂大衣时", "00:36 取放大镜时", "00:42 传感器归零瞬间", "00:44 监控重启后"],
-    evidences: ["白色实验服袖口", "4.18kg 重量差与 00:42 电梯记录", "1楼衣帽间大衣", "监控室重启日志"],
+    suspects: ["陆修复师", "王队长", "苏小姐", "小李"],
+    times: ["00:20 衣帽间挂大衣", "00:36 取放大镜时", "00:42 传感器归零瞬间", "00:44 监控重启后"],
+    evidences: ["白色防尘实验服", "4.18kg 重量差与00:42电梯记录", "1楼蓝色羊绒大衣", "监控室重启日志"],
     ans: { suspect: 1, time: 2, evidence: 1 }
   },
   {
     id: 4,
     title: "档案 #04 · 极地科考船无线电静默之谜",
-    brief: "03:20 破冰船“极光号”主发报机被人拆走核心晶振，导致求救信号中断。船长室日志显示 03:00 暴风雪封锁了甲板，全船仅剩内部通道可通行。",
+    brief: "03:20 破冰船“极光号”主发报机被人拆走核心晶振，求救信号中断。03:00 暴风雪封锁甲板，全船仅剩内部通道可通行。",
     clues: [
-      "【发报机拆解】晶振是用专业六角微雕起子无损卸下的，普通船员工具箱里没有这种精密工具。",
+      "【发报机拆解】晶振是用专业六角微雕起子无损卸下的，普通船员工具箱里没有这种工具。",
       "【走廊地毯】03:15 发报室门口地毯上印有半枚沾着机油的 42 码防滑靴印。",
-      "【能耗峰值】03:12 船尾轮机舱的辅助熔炉曾短时启动，将一块金属零件彻底熔毁。"
+      "【能耗峰值】03:12 船尾轮机舱辅助熔炉短时启动，将一块金属零件彻底熔毁。"
     ],
     statements: [
-      { who: "老周（轮机长）", text: "我穿 44 码大号工装靴，03:00 以后我一直在轮机舱值班，03:12 启动熔炉是为了防止管道上冻。" },
-      { who: "孙报务员（通信官）", text: "03:05 我去餐厅泡面，03:20 回来发报机就坏了；我穿 42 码鞋，但精密起子一直锁在抽屉里。" },
-      { who: "韩工程师（气象设备专家）", text: "我自带精密工具箱修气象仪，但我穿 40 码鞋，03:10 我去轮机舱借过电焊机，看见老周正在往熔炉里扔东西。" },
-      { who: "大副（航行值班官）", text: "03:00~03:30 我都在驾驶台掌舵，大副和轮机长的鞋码登记表我最清楚：孙报务员 42 码，老周 44 码。" }
+      { who: "老周", suspectIdx: 0, text: "我穿 44 码大号工装靴，03:00 以后一直在轮机舱值班，03:12 启动熔炉是为了防冻。" },
+      { who: "孙报务员", suspectIdx: 1, text: "03:05 我去餐厅泡面，03:20 回来发报机就坏了；我穿 42 码鞋，但精密起子锁在抽屉里。" },
+      { who: "韩工程师", suspectIdx: 2, text: "我自带精密工具箱修气象仪，但我穿 40 码鞋，03:10 去轮机舱借电焊机，看见老周往熔炉扔东西。" },
+      { who: "大副", suspectIdx: 3, text: "03:00~03:30 我都在驾驶台掌舵，鞋码登记表最清楚：孙报务员 42 码，老周 44 码。" }
     ],
-    suspects: ["老周（轮机长）", "孙报务员（通信官）", "韩工程师（气象设备专家）", "大副（航行值班官）"],
-    times: ["03:05 离开去泡面时", "03:12 熔炉启动前夕", "03:20 发现故障时", "03:30 交接班时"],
-    evidences: ["42码机油靴印与03:12熔炉销毁记录", "44码工装靴", "气象仪维修单", "驾驶台航行日志"],
+    suspects: ["老周", "孙报务员", "韩工程师", "大副"],
+    times: ["03:05 离开去泡面", "03:12 熔炉启动前夕", "03:20 发现故障时", "03:30 交接班时"],
+    evidences: ["42码机油靴印与熔炉销毁记录", "44码大号工装靴", "气象仪维修单", "驾驶台航行日志"],
     ans: { suspect: 1, time: 1, evidence: 0 }
   }
 ];
 
 let detCaseIdx = 0;
+let detPicked = { suspect: 0, time: 0, evidence: 0 };
+let detCheckedClues = new Set();
+let detActiveSpeaker = 0;
 
 function renderDetectiveCase(idx) {
   detCaseIdx = (idx + DETECTIVE_CASES.length) % DETECTIVE_CASES.length;
+  detPicked = { suspect: 0, time: 0, evidence: 0 };
+  detCheckedClues = new Set();
+  detActiveSpeaker = 0;
+
   const c = DETECTIVE_CASES[detCaseIdx];
   el("detCaseTitle").textContent = c.title;
   el("detIndexBadge").textContent = `${detCaseIdx + 1} / ${DETECTIVE_CASES.length}`;
   el("detBrief").textContent = c.brief;
-  el("detCluesList").innerHTML = c.clues.map((item) => `<li>${item}</li>`).join("");
-  el("detStatementsList").innerHTML = c.statements.map((st) => (
-    `<div class="statement-item"><b>${st.who}：</b>${st.text}</div>`
+  el("detMsg").textContent = "";
+
+  renderDetectiveClues();
+  renderDetectiveStatements();
+  renderDetectiveChoices();
+  if (phaserDetScene) phaserDetScene.highlightSuspect(detPicked.suspect);
+}
+
+function renderDetectiveClues() {
+  const c = DETECTIVE_CASES[detCaseIdx];
+  el("detCluesList").innerHTML = c.clues.map((item, i) => (
+    `<div class="clue-card ${detCheckedClues.has(i) ? "checked" : ""}" data-clue-idx="${i}">${detCheckedClues.has(i) ? "✅ " : "🔍 "}${item}</div>`
   )).join("");
 
-  el("selSuspect").innerHTML = c.suspects.map((s, i) => `<option value="${i}">${s}</option>`).join("");
-  el("selTime").innerHTML = c.times.map((tm, i) => `<option value="${i}">${tm}</option>`).join("");
-  el("selEvidence").innerHTML = c.evidences.map((ev, i) => `<option value="${i}">${ev}</option>`).join("");
-  el("detMsg").textContent = "";
+  el("detCluesList").querySelectorAll("[data-clue-idx]").forEach((node) => {
+    node.addEventListener("click", () => {
+      const i = Number(node.getAttribute("data-clue-idx"));
+      if (detCheckedClues.has(i)) detCheckedClues.delete(i);
+      else detCheckedClues.add(i);
+      playTone("tap");
+      haptic("impact", "light");
+      renderDetectiveClues();
+    });
+  });
+}
+
+function renderDetectiveStatements() {
+  const c = DETECTIVE_CASES[detCaseIdx];
+  el("detStatementsList").innerHTML = c.statements.map((st, idx) => (
+    `<div class="statement-item ${detActiveSpeaker === idx ? "active-speaker" : ""}" data-st-idx="${idx}"><b>${st.who}：</b>${st.text}</div>`
+  )).join("");
+
+  el("detStatementsList").querySelectorAll("[data-st-idx]").forEach((node) => {
+    node.addEventListener("click", () => {
+      const idx = Number(node.getAttribute("data-st-idx"));
+      detActiveSpeaker = idx;
+      const spIdx = c.statements[idx]?.suspectIdx ?? 0;
+      detPicked.suspect = spIdx;
+      playTone("tap");
+      haptic("impact", "light");
+      renderDetectiveStatements();
+      renderDetectiveChoices();
+      if (phaserDetScene) phaserDetScene.highlightSuspect(spIdx);
+      el("detStageHud").textContent = `已聚焦嫌疑人：${c.suspects[spIdx]}`;
+    });
+  });
+}
+
+function renderDetectiveChoices() {
+  const c = DETECTIVE_CASES[detCaseIdx];
+  const buildGroup = (containerId, arr, key) => {
+    el(containerId).innerHTML = arr.map((label, i) => (
+      `<button class="choice-card ${detPicked[key] === i ? "picked" : ""}" data-pick-key="${key}" data-pick-val="${i}">${label}</button>`
+    )).join("");
+
+    el(containerId).querySelectorAll("[data-pick-key]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const k = btn.getAttribute("data-pick-key");
+        const v = Number(btn.getAttribute("data-pick-val"));
+        detPicked[k] = v;
+        playTone("tap");
+        haptic("impact", "light");
+        renderDetectiveChoices();
+        if (k === "suspect" && phaserDetScene) {
+          phaserDetScene.highlightSuspect(v);
+          el("detStageHud").textContent = `已锁定嫌疑人：${c.suspects[v]}`;
+        }
+      });
+    });
+  };
+
+  buildGroup("detSuspectCards", c.suspects, "suspect");
+  buildGroup("detTimeCards", c.times, "time");
+  buildGroup("detEvidenceCards", c.evidences, "evidence");
 }
 
 el("detPrevBtn").addEventListener("click", () => renderDetectiveCase(detCaseIdx - 1));
@@ -325,22 +584,24 @@ el("detNextBtn").addEventListener("click", () => renderDetectiveCase(detCaseIdx 
 
 el("detSubmitBtn").addEventListener("click", async () => {
   const c = DETECTIVE_CASES[detCaseIdx];
-  const s = Number(el("selSuspect").value);
-  const tm = Number(el("selTime").value);
-  const ev = Number(el("selEvidence").value);
+  const ok = detPicked.suspect === c.ans.suspect && detPicked.time === c.ans.time && detPicked.evidence === c.ans.evidence;
 
-  if (s === c.ans.suspect && tm === c.ans.time && ev === c.ans.evidence) {
+  if (ok) {
     playTone("win");
     haptic("notify", "success");
+    if (phaserDetScene) phaserDetScene.triggerSolveFx(true);
     const res = await claimPuzzleReward("detective_case", c.id, 1);
     const reward = res?.reward || 200;
     el("detMsg").textContent = `🎉 推理完全正确！成功结案并获得 +${reward} 筹码！`;
+    el("detStageHud").textContent = "案件已侦破 · 档案归档";
     setTimeout(() => renderDetectiveCase(detCaseIdx + 1), 1200);
   } else {
     playTone("mine");
     haptic("notify", "error");
-    const hits = Number(s === c.ans.suspect) + Number(tm === c.ans.time) + Number(ev === c.ans.evidence);
-    el("detMsg").textContent = `❌ 证据链存在漏洞（三项中仅命中 ${hits} 项），请重新交叉核对时间线与物证！`;
+    if (phaserDetScene) phaserDetScene.triggerSolveFx(false);
+    const hits = Number(detPicked.suspect === c.ans.suspect) + Number(detPicked.time === c.ans.time) + Number(detPicked.evidence === c.ans.evidence);
+    el("detMsg").textContent = `❌ 证据链存在漏洞（三项中仅命中 ${hits} 项），点击线索/口供重新交叉验证！`;
+    el("detStageHud").textContent = `推演偏差（命中 ${hits}/3）`;
   }
 });
 
@@ -356,7 +617,10 @@ function switchLabTab(tab) {
   el("labHashi").classList.toggle("hidden", tab !== "hashi");
   el("labKenken").classList.toggle("hidden", tab !== "kenken");
 
-  if (tab === "mastermind") initMastermind(mmLevel);
+  if (tab === "mastermind") {
+    mountCipherStage();
+    initMastermind(mmLevel);
+  }
   if (tab === "hashi") initHashiLevel(haLevel);
   if (tab === "kenken") initKenkenLevel(kkLevel);
 }
@@ -386,6 +650,7 @@ function initMastermind(lvl) {
   mmCurrent = [];
   mmRows = [];
   el("mmMsg").textContent = "";
+  el("mmStageHud").textContent = "密码锁轮盘待机 · 装填 4 枚符文后验证";
   renderMastermind();
 }
 
@@ -422,6 +687,10 @@ function renderMastermind() {
     `<button class="mm-key" data-mm-sym="${idx}">${sym}</button>`
   )).join("");
 
+  if (phaserCipherScene) {
+    phaserCipherScene.syncWheels(mmCurrent, MM_SYMBOLS);
+  }
+
   document.querySelectorAll("[data-mm-sym]").forEach((btn) => {
     btn.addEventListener("click", () => {
       if (mmCurrent.length < 4) {
@@ -432,6 +701,19 @@ function renderMastermind() {
     });
   });
 }
+
+el("mmHintBtn").addEventListener("click", async () => {
+  if (!state || !state.user || Number(state.user.balance) < 50) {
+    setToast("筹码不足 50，无法购买密码提示");
+    return;
+  }
+  const idx = mmCurrent.length < 4 ? mmCurrent.length : 0;
+  const targetSym = mmSecret[idx];
+  mmCurrent[idx] = targetSym;
+  playTone("chest");
+  setToast(`💡 已揭示第 ${idx + 1} 位符文：${MM_SYMBOLS[targetSym]}`);
+  renderMastermind();
+});
 
 el("mmClearBtn").addEventListener("click", () => {
   mmCurrent = [];
@@ -450,15 +732,20 @@ el("mmCheckBtn").addEventListener("click", async () => {
   if (res.exact === 4) {
     playTone("win");
     haptic("notify", "success");
+    if (phaserCipherScene) phaserCipherScene.triggerVerifyFx(true);
+    el("mmStageHud").textContent = "🔓 密码锁已破解！";
     const claim = await claimPuzzleReward("mastermind", mmLevel, mmRows.length);
     el("mmMsg").textContent = t().puzzleWin(mmLevel, claim?.reward || 150);
     setTimeout(() => initMastermind(mmLevel + 1), 1000);
   } else if (mmRows.length >= 7) {
     playTone("mine");
+    if (phaserCipherScene) phaserCipherScene.triggerVerifyFx(false);
     el("mmMsg").textContent = `密码破译失败（正解：${mmSecret.map((i) => MM_SYMBOLS[i]).join("")}），已重置！`;
     setTimeout(() => initMastermind(mmLevel), 1200);
   } else {
     playTone("tap");
+    if (phaserCipherScene) phaserCipherScene.triggerVerifyFx(false);
+    el("mmStageHud").textContent = `第 ${mmRows.length} 次验证：🟢×${res.exact} · 🟡×${res.partial}`;
   }
 });
 
@@ -499,7 +786,7 @@ const HASHI_LEVELS = [
 
 let haLevel = 1;
 let haSelected = null;
-let haBridges = {}; // "minId-maxId": 1 | 2
+let haBridges = {};
 let haMoves = 0;
 
 function getHashiData() {
@@ -518,7 +805,6 @@ function initHashiLevel(lvl) {
 function canConnectHashi(n1, n2, nodes) {
   if (n1.id === n2.id) return false;
   if (n1.r !== n2.r && n1.c !== n2.c) return false;
-  // 检查中间是否被其他岛屿阻挡
   for (const other of nodes) {
     if (other.id === n1.id || other.id === n2.id) continue;
     if (n1.r === n2.r && other.r === n1.r) {
@@ -539,7 +825,6 @@ function renderHashi() {
   const { nodes } = getHashiData();
   el("haLevelTxt").textContent = `第 ${haLevel} 关`;
 
-  // 计算每座岛屿当前连接的桥梁总数
   const deg = {};
   nodes.forEach((n) => (deg[n.id] = 0));
   let svgLines = "";
@@ -630,7 +915,6 @@ async function checkHashiWin() {
 
   if (!nodes.every((n) => deg[n.id] === n.req)) return;
 
-  // 检查全图连通性
   const visited = new Set([0]);
   const q = [0];
   while (q.length > 0) {
@@ -1105,7 +1389,7 @@ function mountPhaserGame() {
   });
 }
 
-/* ================= 破解锁阵 (Lights Out 5x5) ================= */
+/* ================= 破解锁阵 & 星桥管线 ================= */
 let loLevel = 1;
 let loBoard = [];
 let loMoves = 0;
@@ -1116,15 +1400,12 @@ function initLightsOutLevel(lvl) {
   loMoves = 0;
   loMaxMoves = Math.max(8, 16 - Math.floor(loLevel / 3));
   loBoard = Array.from({ length: 25 }, () => 1);
-
   const clicks = Math.min(8, 2 + loLevel);
   for (let k = 0; k < clicks; k++) {
     const idx = Math.floor(seededRand(loLevel * 100 + k * 7) * 25);
     toggleLightsCross(idx, false);
   }
-  if (loBoard.every((v) => v === 1)) {
-    toggleLightsCross(12, false);
-  }
+  if (loBoard.every((v) => v === 1)) toggleLightsCross(12, false);
   el("loMsg").textContent = "";
   renderLightsOut();
 }
@@ -1138,9 +1419,7 @@ function toggleLightsCross(idx, countMove = true) {
   if (c > 0) targets.push(r * 5 + (c - 1));
   if (c < 4) targets.push(r * 5 + (c + 1));
 
-  for (const tIdx of targets) {
-    loBoard[tIdx] = loBoard[tIdx] ? 0 : 1;
-  }
+  for (const tIdx of targets) loBoard[tIdx] = loBoard[tIdx] ? 0 : 1;
   if (countMove) {
     loMoves += 1;
     playTone("tap");
@@ -1171,13 +1450,11 @@ function renderLightsOut() {
   grid.innerHTML = loBoard.map((on, idx) => (
     `<button class="lo-cell ${on ? "on" : ""}" data-lo="${idx}">${on ? "⚡" : "●"}</button>`
   )).join("");
-
   grid.querySelectorAll(".lo-cell").forEach((btn) => {
     btn.addEventListener("click", () => toggleLightsCross(Number(btn.getAttribute("data-lo")), true));
   });
 }
 
-/* ================= 星桥管线 (Pipe Bridge 5x5) ================= */
 let pbLevel = 1;
 let pbGridData = [];
 let pbMoves = 0;
@@ -1193,7 +1470,6 @@ function initPipeBridgeLevel(lvl) {
     const dir = isPath ? (randRot === 0 ? 1 : randRot) : randRot;
     return { type, dir };
   });
-
   pbGridData[0].dir = 1;
   pbGridData[24].dir = 1;
   el("pbMsg").textContent = "";
@@ -1251,22 +1527,15 @@ function renderPipeBridge() {
   el("pbMovesTxt").textContent = `旋转: ${pbMoves}`;
   const litSet = getConnectedSet();
   const grid = el("pbGrid");
-
   grid.innerHTML = pbGridData.map((cell, idx) => {
     const symbol = cell.type === 0 ? "━" : "┗";
     const deg = cell.dir * 90;
     const isStart = idx === 0;
     const isEnd = idx === 24;
-    const cls = [
-      "pb-cell",
-      litSet.has(idx) ? "lit" : "",
-      isStart ? "start-node" : "",
-      isEnd ? "end-node" : ""
-    ].filter(Boolean).join(" ");
+    const cls = ["pb-cell", litSet.has(idx) ? "lit" : "", isStart ? "start-node" : "", isEnd ? "end-node" : ""].filter(Boolean).join(" ");
     const tag = isStart ? "起" : (isEnd ? "终" : "");
     return `<button class="${cls}" data-pb="${idx}"><span style="display:inline-block;transform:rotate(${deg}deg)">${symbol}</span>${tag ? `<small style="position:absolute;top:2px;right:4px;font-size:9px;color:#FBBF24">${tag}</small>` : ""}</button>`;
   }).join("");
-
   grid.querySelectorAll(".pb-cell").forEach((btn) => {
     btn.addEventListener("click", () => rotatePipe(Number(btn.getAttribute("data-pb"))));
   });
