@@ -29,10 +29,10 @@ body {
 .app {
   width: 100%;
   max-width: 480px;
-  padding: 14px 14px 28px;
+  padding: 12px 12px 24px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .topbar {
@@ -64,7 +64,7 @@ body {
 
 .top-actions {
   display: flex;
-  gap: 8px;
+  gap: 6px;
 }
 
 .btn-chip, .btn-ghost, .btn-mini, .btn-primary {
@@ -83,23 +83,23 @@ body {
   background: rgba(16, 185, 129, 0.16);
   border-color: rgba(16, 185, 129, 0.35);
   color: #34D399;
-  padding: 6px 10px;
+  padding: 6px 9px;
   border-radius: 10px;
   font-size: 12px;
 }
 
 .btn-ghost {
   background: var(--card);
-  padding: 6px 10px;
+  padding: 6px 9px;
   border-radius: 10px;
   font-size: 12px;
 }
 
-.wallet-bar, .well-card, .arena-card, .control-card, .bets-card {
+.wallet-bar, .well-card, .arena-card, .control-card, .shop-card, .bets-card {
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 12px 14px;
+  border-radius: 14px;
+  padding: 10px 12px;
 }
 
 .wallet-bar {
@@ -113,19 +113,19 @@ body {
 }
 
 .muted-sm {
-  font-size: 12px;
+  font-size: 11px;
   color: var(--muted);
 }
 
 .balance-num {
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 700;
   color: var(--cyan);
   margin-top: 2px;
 }
 
 .shield-num {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--amber);
   margin-top: 2px;
@@ -168,8 +168,8 @@ body {
 }
 
 .well-amount {
-  margin: 8px 0 6px;
-  font-size: 20px;
+  margin: 6px 0 5px;
+  font-size: 18px;
   font-weight: 800;
   color: var(--amber);
 }
@@ -181,7 +181,7 @@ body {
 }
 
 .progress-track {
-  height: 8px;
+  height: 7px;
   background: var(--card-2);
   border-radius: 999px;
   overflow: hidden;
@@ -194,10 +194,10 @@ body {
 }
 
 .well-hint {
-  margin-top: 8px;
+  margin-top: 6px;
   font-size: 11px;
   color: var(--muted);
-  line-height: 1.4;
+  line-height: 1.35;
 }
 
 .history-strip {
@@ -228,50 +228,54 @@ body {
   background: rgba(245, 158, 11, 0.22);
 }
 
-.canvas-wrap {
+.stage-wrap {
   position: relative;
   width: 100%;
   border-radius: 12px;
   overflow: hidden;
-  background: #141822;
+  background: #0F1420;
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-#gameCanvas {
+#pixiContainer {
   width: 100%;
-  height: 220px;
-  display: block;
+  height: 250px;
 }
 
-.hud-overlay {
+.hud-corner {
   position: absolute;
-  inset: 0;
+  top: 10px;
+  left: 12px;
+  pointer-events: none;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
+  gap: 2px;
 }
 
 .mult-text {
-  font-size: 44px;
+  font-size: 34px;
   font-weight: 900;
-  letter-spacing: -1px;
-  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.65);
+  line-height: 1.05;
+  color: #F8FAFC;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.75);
 }
 
 .mult-text.crashed {
   color: var(--red);
 }
 
-.mult-text.cashed {
-  color: var(--green);
+.phase-text {
+  font-size: 12px;
+  font-weight: 700;
+  color: #93C5FD;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
 }
 
-.phase-text {
-  margin-top: 4px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--muted);
+.sub-hud {
+  font-size: 11px;
+  font-weight: 800;
+  color: #FBBF24;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85);
 }
 
 .seed-bar {
@@ -300,11 +304,11 @@ body {
 .field {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
 }
 
 .field label {
-  font-size: 12px;
+  font-size: 11px;
   color: var(--muted);
 }
 
@@ -313,14 +317,14 @@ body {
   background: var(--card-2);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 9px 10px;
+  padding: 8px 10px;
   color: var(--text);
   font-size: 14px;
   font-weight: 600;
 }
 
 .quick-row {
-  margin-top: 10px;
+  margin-top: 8px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -345,7 +349,7 @@ body {
 }
 
 .btn-primary {
-  margin-top: 12px;
+  margin-top: 10px;
   width: 100%;
   padding: 13px;
   border-radius: 12px;
@@ -357,7 +361,7 @@ body {
 
 .btn-primary.cashout {
   background: linear-gradient(135deg, #10B981, #059669);
-  box-shadow: 0 6px 20px rgba(16, 185, 129, 0.3);
+  box-shadow: 0 6px 20px rgba(16, 185, 129, 0.35);
 }
 
 .btn-primary:disabled {
@@ -366,8 +370,8 @@ body {
 }
 
 .toast {
-  margin-top: 8px;
-  min-height: 18px;
+  margin-top: 6px;
+  min-height: 16px;
   font-size: 12px;
   text-align: center;
   color: var(--amber);
@@ -377,6 +381,40 @@ body {
   font-size: 13px;
   font-weight: 700;
   margin-bottom: 8px;
+}
+
+.shop-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.shop-item {
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 9px 6px;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.shop-item:active {
+  transform: scale(0.97);
+}
+
+.shop-name {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.shop-price {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--amber);
 }
 
 .bets-list {
@@ -403,67 +441,4 @@ body {
 .lose-txt {
   color: var(--red);
   font-weight: 700;
-}
-
-.shop-card {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 12px 14px;
-}
-
-.shop-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
-
-.shop-item {
-  background: var(--card-2);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 10px 6px;
-  color: var(--text);
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
-
-.shop-item:active {
-  transform: scale(0.97);
-}
-
-.shop-name {
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.shop-price {
-  font-size: 12px;
-  font-weight: 800;
-  color: var(--amber);
-}
-
-.stage-wrap {
-  position: relative;
-  width: 100%;
-  border-radius: 12px;
-  overflow: hidden;
-  background: #131824;
-  border: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-#pixiContainer {
-  width: 100%;
-  height: 220px;
-}
-
-.sub-hud {
-  margin-top: 6px;
-  font-size: 11px;
-  font-weight: 700;
-  color: #FBBF24;
-  min-height: 15px;
 }
