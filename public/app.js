@@ -22,6 +22,8 @@ const I18N = {
     bettingPhase: (sec) => `下注倒计时 ${sec}s`,
     runningPhase: "曲线攀升中 · 随时逃顶",
     crashedPhase: (mult) => `插针爆仓 @ ${Number(mult).toFixed(2)}x`,
+    activePosition: (amt, mult) => `持仓 ${Number(amt).toFixed(0)} · 当前估值 ${(Number(amt) * mult).toFixed(1)}`,
+    eruptionBanner: "💥 井喷局：≥2.0x 逃顶瓜分 70% 深井奖池！",
     betAmount: "下注金额",
     autoCashout: "自动逃顶 (可选)",
     useShield: "用护盾",
@@ -54,6 +56,8 @@ const I18N = {
     bettingPhase: (sec) => `Betting closes in ${sec}s`,
     runningPhase: "Climbing · Cash out anytime",
     crashedPhase: (mult) => `Pin Crash @ ${Number(mult).toFixed(2)}x`,
+    activePosition: (amt, mult) => `Stake ${Number(amt).toFixed(0)} · Est ${(Number(amt) * mult).toFixed(1)}`,
+    eruptionBanner: "💥 ERUPTION: Cash out ≥2.0x to split 70% of well!",
     betAmount: "Bet Amount",
     autoCashout: "Auto Cashout (opt)",
     useShield: "Shield",
@@ -76,15 +80,70 @@ const I18N = {
 };
 
 let lang = "zh";
+let soundEnabled = true;
+let audioCtx = null;
 let clockOffsetMs = 0;
 let state = null;
 let lastRoundStatus = null;
 let lastRoundId = null;
+let reachedMilestones = new Set();
 
 const el = (id) => document.getElementById(id);
 
 function t() {
   return I18N[lang] || I18N.zh;
+}
+
+/* ================= Web Audio 合成音效 ================= */
+function playTone(type = "bet") {
+  if (!soundEnabled) return;
+  try {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return;
+    if (!audioCtx) audioCtx = new AudioContextClass();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+
+    if (type === "bet") {
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(780, now + 0.09);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+      osc.start(now);
+      osc.stop(now + 0.1);
+    } else if (type === "cashout") {
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(660, now);
+      osc.frequency.setValueAtTime(880, now + 0.07);
+      osc.frequency.setValueAtTime(1174, now + 0.14);
+      gain.gain.setValueAtTime(0.11, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      osc.start(now);
+      osc.stop(now + 0.28);
+    } else if (type === "milestone") {
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(980, now);
+      osc.frequency.exponentialRampToValueAtTime(1320, now + 0.08);
+      gain.gain.setValueAtTime(0.05, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      osc.start(now);
+      osc.stop(now + 0.09);
+    } else if (type === "crash") {
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(220, now);
+      osc.frequency.exponentialRampToValueAtTime(55, now + 0.35);
+      gain.gain.setValueAtTime(0.12, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+      osc.start(now);
+      osc.stop(now + 0.36);
+    }
+  } catch (_) {}
 }
 
 function haptic(type = "impact", style = "light") {
@@ -103,6 +162,7 @@ function applyStaticLang() {
   const d = t();
   el("inviteBtn").textContent = d.invite;
   el("checkinBtn").textContent = d.checkin;
+  el("soundBtn").textContent = soundEnabled ? "🔊" : "🔇";
   el("langBtn").textContent = lang === "zh" ? "EN" : "中文";
   el("lblBalance").textContent = d.balance;
   el("lblShield").textContent = d.shield;
@@ -119,16 +179,16 @@ function applyStaticLang() {
 }
 
 /* ================= PixiJS 游戏引擎层 ================= */
-const stageWrap = el("stageWrap");
 const pixiContainer = el("pixiContainer");
 const STAGE_W = 460;
 const STAGE_H = 220;
 
 const appPixi = new PIXI.Application();
-let gGrid, gWell, gTrail, gShip, gFx;
+let gGrid, gWell, gRig, gTrail, gShip, gFx;
 let particles = [];
 let floatingTexts = [];
 let shakeFrames = 0;
+let siphonBeamTimer = 0;
 let pixiReady = false;
 
 async function initPixiEngine() {
@@ -149,34 +209,37 @@ async function initPixiEngine() {
 
   gGrid = new PIXI.Graphics();
   gWell = new PIXI.Graphics();
+  gRig = new PIXI.Graphics();
   gTrail = new PIXI.Graphics();
   gFx = new PIXI.Graphics();
 
-  // 飞船容器（舰体 + 推进器尾焰）
   gShip = new PIXI.Container();
   const hull = new PIXI.Graphics();
-  hull.poly([12, 0, -10, -8, -6, 0, -10, 8]);
+  hull.poly([13, 0, -10, -8, -6, 0, -10, 8]);
   hull.fill(0x22d3ee);
   hull.stroke({ width: 1.5, color: 0xffffff });
 
+  const cockpit = new PIXI.Graphics();
+  cockpit.circle(2, 0, 3);
+  cockpit.fill(0xfef08a);
+
   const flame = new PIXI.Graphics();
-  flame.poly([-7, -4, -18, 0, -7, 4]);
+  flame.poly([-7, -4, -19, 0, -7, 4]);
   flame.fill(0xf59e0b);
   flame.label = "flame";
 
-  gShip.addChild(flame, hull);
-  appPixi.stage.addChild(gGrid, gWell, gTrail, gFx, gShip);
+  gShip.addChild(flame, hull, cockpit);
+  appPixi.stage.addChild(gGrid, gWell, gRig, gTrail, gFx, gShip);
 
-  // 初始星空粒子
-  for (let i = 0; i < 24; i++) {
+  for (let i = 0; i < 26; i++) {
     particles.push({
       kind: "star",
       x: Math.random() * STAGE_W,
       y: Math.random() * STAGE_H,
-      vx: -(0.3 + Math.random() * 0.9),
+      vx: -(0.35 + Math.random() * 1.0),
       vy: 0,
-      alpha: 0.15 + Math.random() * 0.45,
-      size: 1 + Math.random() * 1.5,
+      alpha: 0.14 + Math.random() * 0.45,
+      size: 1 + Math.random() * 1.6,
       color: 0x94a3b8
     });
   }
@@ -185,10 +248,10 @@ async function initPixiEngine() {
   appPixi.ticker.add(updatePixiScene);
 }
 
-function spawnBurst(x, y, color, count = 18) {
+function spawnBurst(x, y, color, count = 20) {
   for (let i = 0; i < count; i++) {
     const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
-    const speed = 1.5 + Math.random() * 4.2;
+    const speed = 1.6 + Math.random() * 4.4;
     particles.push({
       kind: "spark",
       x,
@@ -197,7 +260,7 @@ function spawnBurst(x, y, color, count = 18) {
       vy: Math.sin(angle) * speed,
       life: 28 + Math.random() * 16,
       maxLife: 44,
-      size: 2.2 + Math.random() * 2.2,
+      size: 2.2 + Math.random() * 2.4,
       color
     });
   }
@@ -214,10 +277,10 @@ function spawnFloatingLabel(x, y, text, colorHex = "#34D399") {
     }
   });
   txt.anchor.set(0.5);
-  txt.x = Math.min(STAGE_W - 60, Math.max(60, x));
+  txt.x = Math.min(STAGE_W - 65, Math.max(65, x));
   txt.y = Math.max(24, y - 16);
   appPixi.stage.addChild(txt);
-  floatingTexts.push({ node: txt, vy: -1.1, life: 55 });
+  floatingTexts.push({ node: txt, vy: -1.15, life: 56 });
 }
 
 function updatePixiScene(ticker) {
@@ -225,17 +288,16 @@ function updatePixiScene(ticker) {
   const dt = ticker.deltaTime || 1;
   const timeSec = performance.now() / 1000;
 
-  // 画面抖动（插针爆仓瞬间）
   if (shakeFrames > 0) {
     shakeFrames -= dt;
-    appPixi.stage.x = (Math.random() - 0.5) * 8;
-    appPixi.stage.y = (Math.random() - 0.5) * 8;
+    appPixi.stage.x = (Math.random() - 0.5) * 9;
+    appPixi.stage.y = (Math.random() - 0.5) * 9;
   } else {
     appPixi.stage.x = 0;
     appPixi.stage.y = 0;
   }
 
-  // 1. 网格背景
+  // 1. 网格与倍率刻度参考线
   gGrid.clear();
   gGrid.stroke({ width: 1, color: 0xffffff, alpha: 0.04 });
   for (let x = 0; x <= STAGE_W; x += 46) {
@@ -247,7 +309,7 @@ function updatePixiScene(ticker) {
     gGrid.lineTo(STAGE_W, y);
   }
 
-  // 2. 底部深井液面波浪（反映抽水井水位进度）
+  // 2. 底部深井波浪与抽水井口装置
   const pool = state && state.well ? Number(state.well.current_pool || 0) : 5000;
   const goal = state && state.well ? Number(state.well.trigger_threshold || 50000) : 50000;
   const ratio = Math.min(1, Math.max(0.05, pool / goal));
@@ -263,13 +325,36 @@ function updatePixiScene(ticker) {
   }
   gWell.lineTo(STAGE_W, STAGE_H);
   gWell.closePath();
-  gWell.fill({ color: wellColor, alpha: 0.18 });
+  gWell.fill({ color: wellColor, alpha: 0.2 });
 
-  // 3. 飞行轨迹与飞船位置
+  // 左侧抽水井台座
+  gRig.clear();
+  gRig.rect(14, STAGE_H - 28, 36, 10);
+  gRig.fill({ color: 0x263044, alpha: 0.95 });
+  gRig.stroke({ width: 1, color: wellColor, alpha: 0.55 });
+
+  if (siphonBeamTimer > 0) {
+    siphonBeamTimer -= dt;
+    gRig.moveTo(32, STAGE_H - 28);
+    gRig.lineTo(STAGE_W * 0.5, wellBaseY);
+    gRig.stroke({ width: 3, color: 0xf59e0b, alpha: Math.min(0.85, siphonBeamTimer / 12) });
+  }
+
+  // 3. 飞行轨迹、里程碑与飞船
   const mult = getClientMultiplier();
   const isCrashed = state && state.round && state.round.status === "crashed";
   const isRunning = state && state.round && state.round.status === "running";
   const progress = Math.min(1, Math.max(0, (mult - 1) / 5));
+
+  if (isRunning) {
+    for (const m of [1.5, 2.0, 3.0, 5.0]) {
+      if (mult >= m && !reachedMilestones.has(m)) {
+        reachedMilestones.add(m);
+        playTone("milestone");
+        spawnFloatingLabel(STAGE_W * 0.72, 42, `⚡ ${m.toFixed(1)}x`, "#FBBF24");
+      }
+    }
+  }
 
   const startX = 36;
   const startY = STAGE_H - 36;
@@ -296,11 +381,11 @@ function updatePixiScene(ticker) {
 
   const flameNode = gShip.getChildByLabel("flame");
   if (flameNode) {
-    const pulse = isRunning ? (0.85 + Math.sin(timeSec * 28) * 0.35) : 0.4;
+    const pulse = isRunning ? (0.85 + Math.sin(timeSec * 30) * 0.38) : 0.4;
     flameNode.scale.set(pulse, 1);
   }
 
-  // 4. 粒子系统（星空 + 逃顶/爆仓火花）
+  // 4. 粒子系统
   gFx.clear();
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
@@ -327,12 +412,12 @@ function updatePixiScene(ticker) {
     }
   }
 
-  // 5. 浮动收益字样
+  // 5. 浮动字样
   for (let i = floatingTexts.length - 1; i >= 0; i--) {
     const ft = floatingTexts[i];
     ft.node.y += ft.vy * dt;
     ft.life -= dt;
-    ft.node.alpha = Math.max(0, ft.life / 55);
+    ft.node.alpha = Math.max(0, ft.life / 56);
     if (ft.life <= 0) {
       appPixi.stage.removeChild(ft.node);
       ft.node.destroy();
@@ -355,14 +440,18 @@ async function fetchState() {
       const curStatus = state.round.status;
       const curRoundId = state.round.round_id;
 
-      // 触发插针爆仓爆炸粒子与震动
+      if (curRoundId !== prevRoundId) {
+        reachedMilestones = new Set();
+      }
+
       if (pixiReady && curRoundId === prevRoundId && prevStatus === "running" && curStatus === "crashed") {
         const mult = Number(state.round.crash_point || 1);
         const progress = Math.min(1, Math.max(0, (mult - 1) / 5));
         const endX = 36 + progress * (STAGE_W - 84);
         const endY = STAGE_H - 36 - Math.pow(progress, 0.82) * (STAGE_H - 86);
         spawnBurst(endX, endY, 0xef4444, 24);
-        shakeFrames = 10;
+        shakeFrames = 11;
+        playTone("crash");
         haptic("notify", "error");
       }
 
@@ -456,6 +545,7 @@ function updateActionButton() {
   const activeBet = (state.myBets || []).find((b) => b.cashout_multiplier === null);
 
   btn.classList.remove("cashout");
+  el("subHudDisplay").textContent = r.is_eruption_round === 1 ? d.eruptionBanner : "";
 
   if (r.status === "betting") {
     const remSec = Math.max(0.1, ((Number(r.started_at) - getServerNowMs()) / 1000)).toFixed(1);
@@ -469,6 +559,7 @@ function updateActionButton() {
     el("multDisplay").className = "mult-text";
     el("multDisplay").textContent = `${mult.toFixed(2)}x`;
     if (activeBet) {
+      el("subHudDisplay").textContent = d.activePosition(activeBet.bet_amount, mult);
       const est = (Number(activeBet.bet_amount) * mult).toFixed(2);
       btn.disabled = false;
       btn.classList.add("cashout");
@@ -504,10 +595,11 @@ el("actionBtn").addEventListener("click", async () => {
         setToast(data.error || "Cashout failed");
         haptic("notify", "error");
       } else {
+        playTone("cashout");
         haptic("notify", "success");
         setToast(t().cashedOut(data.cashout_multiplier, data.payout));
         if (pixiReady && gShip) {
-          spawnBurst(gShip.x, gShip.y, 0x34d399, 20);
+          spawnBurst(gShip.x, gShip.y, 0x34d399, 22);
           spawnFloatingLabel(gShip.x, gShip.y, `🪂 +${Number(data.payout).toFixed(0)}`, "#34D399");
         }
         await fetchState();
@@ -535,7 +627,9 @@ el("actionBtn").addEventListener("click", async () => {
         haptic("notify", "error");
       } else {
         setToast("");
+        playTone("bet");
         haptic("notify", "success");
+        siphonBeamTimer = 18;
         if (pixiReady) {
           spawnFloatingLabel(STAGE_W / 2, STAGE_H - 28, `💧 +${(amount * 0.05).toFixed(1)} WELL`, "#F59E0B");
         }
@@ -555,6 +649,7 @@ el("checkinBtn").addEventListener("click", async () => {
     if (!res.ok) {
       setToast(data.error || "Check-in failed");
     } else {
+      playTone("cashout");
       setToast(t().checkinOk(data.reward));
       haptic("notify", "success");
       await fetchState();
@@ -562,6 +657,12 @@ el("checkinBtn").addEventListener("click", async () => {
   } catch (_) {
     setToast("Network error");
   }
+});
+
+el("soundBtn").addEventListener("click", () => {
+  soundEnabled = !soundEnabled;
+  el("soundBtn").textContent = soundEnabled ? "🔊" : "🔇";
+  if (soundEnabled) playTone("bet");
 });
 
 el("inviteBtn").addEventListener("click", () => {
@@ -596,6 +697,7 @@ document.querySelectorAll(".shop-item[data-sku]").forEach((btn) => {
       if (tg && tg.openInvoice) {
         tg.openInvoice(data.invoiceLink, async (status) => {
           if (status === "paid") {
+            playTone("cashout");
             haptic("notify", "success");
             setToast(t().paySuccess);
             await fetchState();
@@ -617,6 +719,7 @@ el("langBtn").addEventListener("click", () => {
 document.querySelectorAll(".btn-mini[data-amt]").forEach((btn) => {
   btn.addEventListener("click", () => {
     el("betAmount").value = btn.getAttribute("data-amt");
+    playTone("bet");
     haptic("impact", "light");
   });
 });
