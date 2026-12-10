@@ -87,6 +87,7 @@ let state = null;
 let lastRoundStatus = null;
 let lastRoundId = null;
 let reachedMilestones = new Set();
+let phaserSceneRef = null;
 
 const el = (id) => document.getElementById(id);
 
@@ -177,313 +178,238 @@ function applyStaticLang() {
   el("lblMyBets").textContent = d.myBets;
 }
 
-/* ================= PixiJS 深海潜艇与热泉井引擎 ================= */
-const pixiContainer = el("pixiContainer");
-const STAGE_W = 460;
-const STAGE_H = 250;
+/* ================= Phaser 3 深海潜艇游戏场景 ================= */
+const GAME_W = 460;
+const GAME_H = 260;
 
-const appPixi = new PIXI.Application();
-let gBg, gWell, gRig, gTrail, gSub, gFx;
-let particles = [];
-let floatingTexts = [];
-let shakeFrames = 0;
-let siphonBeamTimer = 0;
-let pixiReady = false;
-
-async function initPixiEngine() {
-  if (!window.PIXI) return;
-  await appPixi.init({
-    width: STAGE_W,
-    height: STAGE_H,
-    backgroundColor: 0x09131e,
-    antialias: true,
-    resolution: Math.min(window.devicePixelRatio || 1, 2),
-    autoDensity: true
-  });
-  pixiContainer.innerHTML = "";
-  pixiContainer.appendChild(appPixi.canvas);
-  appPixi.canvas.style.width = "100%";
-  appPixi.canvas.style.height = "250px";
-  appPixi.canvas.style.display = "block";
-
-  gBg = new PIXI.Graphics();
-  gWell = new PIXI.Graphics();
-  gRig = new PIXI.Graphics();
-  gTrail = new PIXI.Graphics();
-  gFx = new PIXI.Graphics();
-
-  // 深海潜艇实体：螺旋桨 + 尾舵 + 流线艇身 + 指挥塔 + 发光舷窗 + 聚光灯
-  gSub = new PIXI.Container();
-
-  const propBlade = new PIXI.Graphics();
-  propBlade.roundRect(-2, -8, 4, 16, 2);
-  propBlade.fill(0xfbbf24);
-  propBlade.x = -17;
-  propBlade.label = "prop";
-
-  const tailFin = new PIXI.Graphics();
-  tailFin.poly([-11, -5, -17, -11, -15, 0, -17, 11, -11, 5]);
-  tailFin.fill(0x0284c7);
-
-  const conningTower = new PIXI.Graphics();
-  conningTower.roundRect(-5, -13, 10, 7, 3);
-  conningTower.fill(0xf59e0b);
-  conningTower.stroke({ width: 1.2, color: 0xfef08a });
-
-  const hull = new PIXI.Graphics();
-  hull.roundRect(-14, -7, 28, 14, 7);
-  hull.fill(0x0ea5e9);
-  hull.stroke({ width: 1.5, color: 0xe0f2fe });
-
-  const porthole1 = new PIXI.Graphics();
-  porthole1.circle(4, 0, 3.3);
-  porthole1.fill(0xfef08a);
-  porthole1.stroke({ width: 1.2, color: 0x0c4a6e });
-
-  const porthole2 = new PIXI.Graphics();
-  porthole2.circle(-4, 0, 2.5);
-  porthole2.fill(0x7dd3fc);
-
-  const beam = new PIXI.Graphics();
-  beam.poly([14, -3, 38, -11, 38, 11, 14, 3]);
-  beam.fill({ color: 0xfef08a, alpha: 0.16 });
-  beam.label = "beam";
-
-  gSub.addChild(beam, propBlade, tailFin, conningTower, hull, porthole1, porthole2);
-  appPixi.stage.addChild(gBg, gWell, gRig, gTrail, gFx, gSub);
-
-  // 海底浮游微粒与上升气泡
-  for (let i = 0; i < 34; i++) {
-    particles.push({
-      kind: "bubble",
-      x: Math.random() * STAGE_W,
-      y: Math.random() * (STAGE_H - 32),
-      vx: -(0.3 + Math.random() * 0.8),
-      vy: -(0.35 + Math.random() * 0.9),
-      alpha: 0.16 + Math.random() * 0.45,
-      size: 1.3 + Math.random() * 2.2,
-      color: i % 5 === 0 ? 0xfbbf24 : 0x67e8f9
-    });
+class AbyssalScene extends Phaser.Scene {
+  constructor() {
+    super("AbyssalScene");
+    this.siphonBeamTimer = 0;
   }
 
-  pixiReady = true;
-  appPixi.ticker.add(updatePixiScene);
-}
+  create() {
+    phaserSceneRef = this;
+    this.bgGfx = this.add.graphics();
+    this.wellGfx = this.add.graphics();
+    this.trailGfx = this.add.graphics();
+    this.fxGfx = this.add.graphics();
 
-function spawnBurst(x, y, color, count = 26) {
-  for (let i = 0; i < count; i++) {
-    const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
-    const speed = 1.8 + Math.random() * 5.0;
-    particles.push({
-      kind: "spark",
-      x,
-      y,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
-      life: 30 + Math.random() * 18,
-      maxLife: 48,
-      size: 2.5 + Math.random() * 2.8,
-      color
+    // 使用 Phaser 几何纹理生成粒子贴图
+    const pGfx = this.make.graphics({ x: 0, y: 0, add: false });
+    pGfx.fillStyle(0xffffff, 1);
+    pGfx.fillCircle(4, 4, 4);
+    pGfx.generateTexture("bubbleTex", 8, 8);
+    pGfx.clear();
+    pGfx.fillStyle(0xfbbf24, 1);
+    pGfx.fillCircle(4, 4, 4);
+    pGfx.generateTexture("sparkTex", 8, 8);
+    pGfx.destroy();
+
+    this.bubbleEmitter = this.add.particles(0, 0, "bubbleTex", {
+      x: { min: 20, max: GAME_W - 20 },
+      y: GAME_H - 18,
+      speedX: { min: -25, max: 10 },
+      speedY: { min: -55, max: -20 },
+      scale: { start: 0.55, end: 0.1 },
+      alpha: { start: 0.45, end: 0 },
+      lifespan: 1800,
+      frequency: 140,
+      tint: 0x67e8f9
     });
-  }
-}
 
-function spawnFloatingLabel(x, y, text, colorHex = "#34D399") {
-  const txt = new PIXI.Text({
-    text,
-    style: {
+    this.sparkEmitter = this.add.particles(0, 0, "sparkTex", {
+      emitting: false,
+      speed: { min: 40, max: 170 },
+      angle: { min: 0, max: 360 },
+      scale: { start: 0.9, end: 0 },
+      lifespan: 520,
+      gravityY: 140
+    });
+
+    // 深海潜艇容器（Phaser Container + 内部部件）
+    this.subContainer = this.add.container(46, GAME_H - 58);
+
+    const beam = this.add.polygon(26, 0, [0, -3, 26, -12, 26, 12, 0, 3], 0xfef08a, 0.14);
+    const prop = this.add.rectangle(-18, 0, 4, 16, 0xfbbf24);
+    const finTop = this.add.triangle(-12, -8, -6, -4, -15, -13, -14, -3, 0x0284c7);
+    const finBot = this.add.triangle(-12, 8, -6, 4, -15, 13, -14, 3, 0x0284c7);
+    const tower = this.add.graphics();
+    tower.fillStyle(0xf59e0b, 1);
+    tower.fillRoundedRect(-5, -13, 10, 7, 3);
+    tower.lineStyle(1.2, 0xfef08a, 1);
+    tower.strokeRoundedRect(-5, -13, 10, 7, 3);
+
+    const hull = this.add.graphics();
+    hull.fillStyle(0x0ea5e9, 1);
+    hull.fillRoundedRect(-14, -7, 28, 14, 7);
+    hull.lineStyle(1.5, 0xe0f2fe, 1);
+    hull.strokeRoundedRect(-14, -7, 28, 14, 7);
+
+    const window1 = this.add.circle(4, 0, 3.3, 0xfef08a);
+    window1.setStrokeStyle(1.2, 0x0c4a6e);
+    const window2 = this.add.circle(-4, 0, 2.4, 0x7dd3fc);
+
+    this.subContainer.add([beam, prop, finTop, finBot, tower, hull, window1, window2]);
+    this.subProp = prop;
+    this.subBeam = beam;
+  }
+
+  triggerSiphonBeam() {
+    this.siphonBeamTimer = 0.45;
+  }
+
+  triggerCashoutFx(payout) {
+    this.sparkEmitter.setParticleTint(0x34d399);
+    this.sparkEmitter.explode(22, this.subContainer.x, this.subContainer.y);
+    this.showFloatingText(this.subContainer.x, this.subContainer.y - 16, `🛟 +${Number(payout).toFixed(0)}`, "#34D399");
+  }
+
+  triggerCrashFx(mult) {
+    this.sparkEmitter.setParticleTint(0xef4444);
+    this.sparkEmitter.explode(28, this.subContainer.x, this.subContainer.y);
+    this.showFloatingText(this.subContainer.x, this.subContainer.y - 16, `💥 ${Number(mult).toFixed(2)}x`, "#F87171");
+    this.cameras.main.shake(220, 0.008);
+  }
+
+  showFloatingText(x, y, label, color) {
+    const clampedX = Phaser.Math.Clamp(x, 68, GAME_W - 68);
+    const clampedY = Phaser.Math.Clamp(y, 26, GAME_H - 36);
+    const txt = this.add.text(clampedX, clampedY, label, {
       fontFamily: "-apple-system, BlinkMacSystemFont, sans-serif",
-      fontSize: 13,
-      fontWeight: "900",
-      fill: colorHex,
-      stroke: { color: "#06101A", width: 3 }
-    }
-  });
-  txt.anchor.set(0.5);
-  txt.x = Math.min(STAGE_W - 72, Math.max(72, x));
-  txt.y = Math.max(24, y - 16);
-  appPixi.stage.addChild(txt);
-  floatingTexts.push({ node: txt, vy: -1.15, life: 60 });
-}
+      fontSize: "13px",
+      fontStyle: "bold",
+      color,
+      stroke: "#06101A",
+      strokeThickness: 3
+    }).setOrigin(0.5);
 
-function updatePixiScene(ticker) {
-  if (!pixiReady) return;
-  const dt = ticker.deltaTime || 1;
-  const timeSec = performance.now() / 1000;
-
-  if (shakeFrames > 0) {
-    shakeFrames -= dt;
-    appPixi.stage.x = (Math.random() - 0.5) * 10;
-    appPixi.stage.y = (Math.random() - 0.5) * 10;
-  } else {
-    appPixi.stage.x = 0;
-    appPixi.stage.y = 0;
-  }
-
-  const mult = getClientMultiplier();
-  const isCrashed = state && state.round && state.round.status === "crashed";
-  const isRunning = state && state.round && state.round.status === "running";
-  const isErupt = state && state.round && state.round.is_eruption_round === 1;
-
-  // 1. 深海海水层次与声呐网格
-  gBg.clear();
-  for (let y = 0; y < STAGE_H; y += 10) {
-    const tone = isErupt ? 0x1b170c : 0x091522;
-    gBg.rect(0, y, STAGE_W, 10);
-    gBg.fill({ color: tone, alpha: 0.72 });
-  }
-
-  gBg.stroke({ width: 1, color: 0x38bdf8, alpha: 0.045 });
-  for (let x = 0; x <= STAGE_W; x += 52) {
-    gBg.moveTo(x, 0);
-    gBg.lineTo(x, STAGE_H);
-  }
-  for (let y = 0; y <= STAGE_H - 36; y += 44) {
-    gBg.moveTo(0, y);
-    gBg.lineTo(STAGE_W, y);
-  }
-
-  // 2. 底部深海热泉抽水池与潜艇坞站
-  const pool = state && state.well ? Number(state.well.current_pool || 0) : 5000;
-  const goal = state && state.well ? Number(state.well.trigger_threshold || 50000) : 50000;
-  const ratio = Math.min(1, Math.max(0.08, pool / goal));
-  const wellColor = isErupt ? 0xfbbf24 : (ratio >= 0.8 ? 0xf59e0b : 0x22d3ee);
-  const wellTopY = STAGE_H - 14 - ratio * 26;
-
-  gWell.clear();
-  gWell.rect(0, STAGE_H - 14, STAGE_W, 14);
-  gWell.fill(0x0c1926);
-
-  gWell.moveTo(0, STAGE_H);
-  for (let x = 0; x <= STAGE_W; x += 10) {
-    const wave = Math.sin(x * 0.032 + timeSec * (2.5 + ratio * 4.5)) * (2.5 + ratio * 3.5);
-    gWell.lineTo(x, wellTopY + wave);
-  }
-  gWell.lineTo(STAGE_W, STAGE_H);
-  gWell.closePath();
-  gWell.fill({ color: wellColor, alpha: 0.26 });
-
-  for (let x = 0; x <= STAGE_W; x += 10) {
-    const wave = Math.sin(x * 0.032 + timeSec * (2.5 + ratio * 4.5)) * (2.5 + ratio * 3.5);
-    if (x === 0) gWell.moveTo(x, wellTopY + wave);
-    else gWell.lineTo(x, wellTopY + wave);
-  }
-  gWell.stroke({ width: 2, color: wellColor, alpha: 0.8 });
-
-  // 左侧深海抽水井装置
-  gRig.clear();
-  gRig.roundRect(16, STAGE_H - 42, 46, 12, 4);
-  gRig.fill(0x1e2d42);
-  gRig.stroke({ width: 1.5, color: wellColor, alpha: 0.85 });
-  gRig.rect(34, STAGE_H - 56, 10, 14);
-  gRig.fill(0x334155);
-
-  if (siphonBeamTimer > 0) {
-    siphonBeamTimer -= dt;
-    const beamAlpha = Math.min(0.9, siphonBeamTimer / 14);
-    gRig.moveTo(39, wellTopY);
-    gRig.lineTo(39, STAGE_H - 56);
-    gRig.lineTo(STAGE_W * 0.55, wellTopY);
-    gRig.stroke({ width: 3.5, color: 0xfbbf24, alpha: beamAlpha });
-  }
-
-  // 3. 潜艇航迹、里程碑与姿态
-  const progress = Math.min(1, Math.max(0, (mult - 1) / 5));
-  if (isRunning) {
-    for (const m of [1.5, 2.0, 3.0, 5.0]) {
-      if (mult >= m && !reachedMilestones.has(m)) {
-        reachedMilestones.add(m);
-        playTone("milestone");
-        spawnFloatingLabel(STAGE_W * 0.72, 48, `🌊 ${m.toFixed(1)}x`, "#FBBF24");
-      }
-    }
-  }
-
-  const startX = 44;
-  const startY = STAGE_H - 56;
-  const endX = startX + progress * (STAGE_W - 96);
-  const endY = startY - Math.pow(progress, 0.82) * (STAGE_H - 104);
-  const ctrlX = startX + (endX - startX) * 0.58;
-  const ctrlY = startY;
-
-  gTrail.clear();
-  if (mult > 1.0 || isCrashed) {
-    gTrail.moveTo(startX, startY);
-    gTrail.quadraticCurveTo(ctrlX, ctrlY, endX, endY);
-    gTrail.lineTo(endX, wellTopY);
-    gTrail.lineTo(startX, wellTopY);
-    gTrail.closePath();
-    gTrail.fill({
-      color: isCrashed ? 0xef4444 : (isErupt ? 0xfbbf24 : 0x22d3ee),
-      alpha: 0.09
-    });
-
-    gTrail.moveTo(startX, startY);
-    gTrail.quadraticCurveTo(ctrlX, ctrlY, endX, endY);
-    gTrail.stroke({
-      width: 4,
-      color: isCrashed ? 0xef4444 : (isErupt ? 0xfbbf24 : 0x22d3ee)
+    this.tweens.add({
+      targets: txt,
+      y: clampedY - 26,
+      alpha: 0,
+      duration: 950,
+      ease: "Cubic.easeOut",
+      onComplete: () => txt.destroy()
     });
   }
 
-  gSub.x = endX;
-  gSub.y = endY;
-  gSub.visible = !isCrashed;
-  const pitch = -Math.atan2(Math.max(1, startY - endY), Math.max(1, endX - startX)) * 0.55;
-  gSub.rotation = pitch + (isRunning ? Math.sin(timeSec * 8) * 0.04 : 0);
+  update(_time, delta) {
+    const dtSec = delta / 1000;
+    const tSec = this.time.now / 1000;
+    const mult = getClientMultiplier();
+    const isCrashed = Boolean(state && state.round && state.round.status === "crashed");
+    const isRunning = Boolean(state && state.round && state.round.status === "running");
+    const isErupt = Boolean(state && state.round && state.round.is_eruption_round === 1);
 
-  const prop = gSub.getChildByLabel("prop");
-  if (prop) {
-    prop.scale.y = isRunning ? (0.35 + Math.abs(Math.sin(timeSec * 36)) * 0.75) : 0.4;
-  }
-  const beamNode = gSub.getChildByLabel("beam");
-  if (beamNode) {
-    beamNode.alpha = isRunning ? (0.65 + Math.sin(timeSec * 6) * 0.25) : 0.2;
-  }
+    // 背景与声呐网格
+    this.bgGfx.clear();
+    this.bgGfx.fillStyle(isErupt ? 0x1c170c : 0x08131f, 1);
+    this.bgGfx.fillRect(0, 0, GAME_W, GAME_H);
 
-  // 4. 海底气泡与爆炸火花
-  gFx.clear();
-  for (let i = particles.length - 1; i >= 0; i--) {
-    const p = particles[i];
-    if (p.kind === "bubble") {
-      const speedBoost = isRunning ? (1.2 + progress * 2.6) : 0.5;
-      p.x += p.vx * speedBoost * dt;
-      p.y += p.vy * speedBoost * dt;
-      if (p.x < 0 || p.y < 10) {
-        p.x = Math.random() * STAGE_W;
-        p.y = STAGE_H - 18 - Math.random() * 20;
-      }
-      gFx.circle(p.x, p.y, p.size);
-      gFx.stroke({ width: 1, color: p.color, alpha: p.alpha });
-    } else {
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.life -= dt;
-      if (p.life <= 0) {
-        particles.splice(i, 1);
-      } else {
-        const a = Math.max(0, p.life / p.maxLife);
-        gFx.circle(p.x, p.y, p.size);
-        gFx.fill({ color: p.color, alpha: a });
+    this.bgGfx.lineStyle(1, 0x38bdf8, 0.05);
+    for (let x = 0; x <= GAME_W; x += 52) {
+      this.bgGfx.moveTo(x, 0);
+      this.bgGfx.lineTo(x, GAME_H);
+    }
+    for (let y = 0; y <= GAME_H - 36; y += 44) {
+      this.bgGfx.moveTo(0, y);
+      this.bgGfx.lineTo(GAME_W, y);
+    }
+    this.bgGfx.strokePath();
+
+    // 底部深海热泉井水位
+    const pool = state && state.well ? Number(state.well.current_pool || 0) : 5000;
+    const goal = state && state.well ? Number(state.well.trigger_threshold || 50000) : 50000;
+    const ratio = Phaser.Math.Clamp(pool / goal, 0.08, 1);
+    const wellColor = isErupt ? 0xfbbf24 : (ratio >= 0.8 ? 0xf59e0b : 0x22d3ee);
+    const wellTopY = GAME_H - 14 - ratio * 26;
+
+    this.wellGfx.clear();
+    this.wellGfx.fillStyle(wellColor, 0.24);
+    this.wellGfx.beginPath();
+    this.wellGfx.moveTo(0, GAME_H);
+    for (let x = 0; x <= GAME_W; x += 12) {
+      const wave = Math.sin(x * 0.032 + tSec * (2.6 + ratio * 4.5)) * (2.5 + ratio * 3.5);
+      this.wellGfx.lineTo(x, wellTopY + wave);
+    }
+    this.wellGfx.lineTo(GAME_W, GAME_H);
+    this.wellGfx.closePath();
+    this.wellGfx.fillPath();
+
+    // 井口底座与下注抽水光束
+    this.wellGfx.fillStyle(0x1e2d42, 1);
+    this.wellGfx.fillRoundedRect(16, GAME_H - 42, 46, 12, 4);
+    this.wellGfx.lineStyle(1.5, wellColor, 0.85);
+    this.wellGfx.strokeRoundedRect(16, GAME_H - 42, 46, 12, 4);
+
+    if (this.siphonBeamTimer > 0) {
+      this.siphonBeamTimer -= dtSec;
+      this.wellGfx.lineStyle(3.5, 0xfbbf24, Phaser.Math.Clamp(this.siphonBeamTimer / 0.45, 0, 0.9));
+      this.wellGfx.beginPath();
+      this.wellGfx.moveTo(39, wellTopY);
+      this.wellGfx.lineTo(39, GAME_H - 56);
+      this.wellGfx.lineTo(GAME_W * 0.56, wellTopY);
+      this.wellGfx.strokePath();
+    }
+
+    // 里程碑提示
+    if (isRunning) {
+      for (const m of [1.5, 2.0, 3.0, 5.0]) {
+        if (mult >= m && !reachedMilestones.has(m)) {
+          reachedMilestones.add(m);
+          playTone("milestone");
+          this.showFloatingText(GAME_W * 0.72, 48, `🌊 ${m.toFixed(1)}x`, "#FBBF24");
+        }
       }
     }
-  }
 
-  // 5. 浮动字样
-  for (let i = floatingTexts.length - 1; i >= 0; i--) {
-    const ft = floatingTexts[i];
-    ft.node.y += ft.vy * dt;
-    ft.life -= dt;
-    ft.node.alpha = Math.max(0, ft.life / 60);
-    if (ft.life <= 0) {
-      appPixi.stage.removeChild(ft.node);
-      ft.node.destroy();
-      floatingTexts.splice(i, 1);
+    // 航迹与潜艇位置
+    const progress = Phaser.Math.Clamp((mult - 1) / 5, 0, 1);
+    const startX = 46;
+    const startY = GAME_H - 58;
+    const endX = startX + progress * (GAME_W - 96);
+    const endY = startY - Math.pow(progress, 0.82) * (GAME_H - 106);
+
+    this.trailGfx.clear();
+    if (mult > 1.0 || isCrashed) {
+      const curve = new Phaser.Curves.QuadraticBezier(
+        new Phaser.Math.Vector2(startX, startY),
+        new Phaser.Math.Vector2(startX + (endX - startX) * 0.58, startY),
+        new Phaser.Math.Vector2(endX, endY)
+      );
+      const pts = curve.getPoints(28);
+      this.trailGfx.lineStyle(4, isCrashed ? 0xef4444 : (isErupt ? 0xfbbf24 : 0x22d3ee), 1);
+      this.trailGfx.strokePoints(pts);
     }
+
+    this.subContainer.setVisible(!isCrashed);
+    this.subContainer.setPosition(endX, endY);
+    const pitch = -Math.atan2(Math.max(1, startY - endY), Math.max(1, endX - startX)) * 0.55;
+    this.subContainer.setRotation(pitch + (isRunning ? Math.sin(tSec * 8) * 0.04 : 0));
+
+    if (this.subProp) {
+      this.subProp.scaleY = isRunning ? (0.35 + Math.abs(Math.sin(tSec * 36)) * 0.75) : 0.4;
+    }
+    if (this.subBeam) {
+      this.subBeam.setAlpha(isRunning ? (0.65 + Math.sin(tSec * 6) * 0.25) : 0.15);
+    }
+
+    this.bubbleEmitter.setFrequency(isRunning ? 75 : 180);
+    this.bubbleEmitter.setParticleTint(isErupt ? 0xfbbf24 : 0x67e8f9);
   }
 }
 
-/* ================= 游戏状态与交互层 ================= */
+new Phaser.Game({
+  type: Phaser.AUTO,
+  parent: "phaserGame",
+  width: GAME_W,
+  height: GAME_H,
+  backgroundColor: "#08131F",
+  scene: AbyssalScene
+});
+
+/* ================= 游戏状态与接口交互 ================= */
 async function fetchState() {
   try {
     const q = startParam ? `?startapp=${encodeURIComponent(startParam)}` : "";
@@ -501,14 +427,8 @@ async function fetchState() {
         reachedMilestones = new Set();
       }
 
-      if (pixiReady && curRoundId === prevRoundId && prevStatus === "running" && curStatus === "crashed") {
-        const mult = Number(state.round.crash_point || 1);
-        const progress = Math.min(1, Math.max(0, (mult - 1) / 5));
-        const endX = 44 + progress * (STAGE_W - 96);
-        const endY = (STAGE_H - 56) - Math.pow(progress, 0.82) * (STAGE_H - 104);
-        spawnBurst(endX, endY, 0xef4444, 28);
-        spawnFloatingLabel(endX, endY, `💥 PIN ${mult.toFixed(2)}x`, "#F87171");
-        shakeFrames = 12;
+      if (phaserSceneRef && curRoundId === prevRoundId && prevStatus === "running" && curStatus === "crashed") {
+        phaserSceneRef.triggerCrashFx(state.round.crash_point || 1);
         playTone("crash");
         haptic("notify", "error");
       }
@@ -656,9 +576,8 @@ el("actionBtn").addEventListener("click", async () => {
         playTone("cashout");
         haptic("notify", "success");
         setToast(t().cashedOut(data.cashout_multiplier, data.payout));
-        if (pixiReady && gSub) {
-          spawnBurst(gSub.x, gSub.y, 0x34d399, 24);
-          spawnFloatingLabel(gSub.x, gSub.y, `🛟 +${Number(data.payout).toFixed(0)}`, "#34D399");
+        if (phaserSceneRef) {
+          phaserSceneRef.triggerCashoutFx(data.payout);
         }
         await fetchState();
       }
@@ -687,9 +606,9 @@ el("actionBtn").addEventListener("click", async () => {
         setToast("");
         playTone("bet");
         haptic("notify", "success");
-        siphonBeamTimer = 20;
-        if (pixiReady) {
-          spawnFloatingLabel(STAGE_W * 0.55, STAGE_H - 36, `💧 +${(amount * 0.05).toFixed(1)} WELL`, "#F59E0B");
+        if (phaserSceneRef) {
+          phaserSceneRef.triggerSiphonBeam();
+          phaserSceneRef.showFloatingText(GAME_W * 0.55, GAME_H - 36, `💧 +${(amount * 0.05).toFixed(1)} WELL`, "#F59E0B");
         }
         await fetchState();
       }
@@ -783,8 +702,6 @@ document.querySelectorAll(".btn-mini[data-amt]").forEach((btn) => {
 });
 
 applyStaticLang();
-initPixiEngine().then(() => {
-  fetchState();
-  setInterval(fetchState, 1200);
-  setInterval(updateActionButton, 80);
-});
+fetchState();
+setInterval(fetchState, 1200);
+setInterval(updateActionButton, 80);

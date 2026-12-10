@@ -233,13 +233,19 @@ body {
   width: 100%;
   border-radius: 12px;
   overflow: hidden;
-  background: #0F1420;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #08121E;
+  border: 1px solid rgba(56, 189, 248, 0.16);
 }
 
-#pixiContainer {
+#phaserGame {
   width: 100%;
-  height: 250px;
+  height: 260px;
+}
+
+#phaserGame canvas {
+  width: 100% !important;
+  height: 260px !important;
+  display: block;
 }
 
 .hud-corner {
@@ -257,7 +263,7 @@ body {
   font-weight: 900;
   line-height: 1.05;
   color: #F8FAFC;
-  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.75);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.8);
 }
 
 .mult-text.crashed {
@@ -267,8 +273,8 @@ body {
 .phase-text {
   font-size: 12px;
   font-weight: 700;
-  color: #93C5FD;
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+  color: #7DD3FC;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85);
 }
 
 .sub-hud {
