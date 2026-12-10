@@ -10,9 +10,10 @@ const headersBase = initData ? { "Content-Type": "application/json", "X-TG-Init-
 
 const I18N = {
   zh: {
+    invite: "邀请 +1000",
     checkin: "签到 +500",
     balance: "可用筹码",
-    shield: "防爆护盾",
+    shield: "护盾 / 好友",
     wellTitle: "🕳️ 深井抽水池 (Siphon Well)",
     accumulating: "蓄水期",
     boiling: "🔥 沸腾预警",
@@ -27,17 +28,24 @@ const I18N = {
     betBtn: "立即下注",
     cashoutBtn: (mult, est) => `逃顶 @ ${mult.toFixed(2)}x (+${est})`,
     waitingBtn: "等待下一局...",
+    shopTitle: "⭐ Stars 道具补给站",
+    skuShield: "🛡️ 护盾 ×3",
+    skuRadar: "📡 探测仪 24h",
+    skuVip: "👑 VIP 30天",
     myBets: "本局我的注单",
     noBets: "本局暂无注单",
     cashedOut: (m, p) => `已逃顶 ${Number(m).toFixed(2)}x · 得 ${Number(p).toFixed(2)}`,
     waitingOut: "飞行中",
     busted: "已爆仓",
-    checkinOk: "签到成功 +500 筹码！"
+    checkinOk: (r) => `签到成功 +${r} 筹码！`,
+    inviteCopied: "专属邀请链接已复制，转发给好友双方各得 1000 筹码 + 1 护盾！",
+    paySuccess: "Stars 支付成功，道具已到账！"
   },
   en: {
-    checkin: "Check-in +500",
+    invite: "Invite +1000",
+    checkin: "Check-in",
     balance: "Balance",
-    shield: "Shields",
+    shield: "Shields / Refs",
     wellTitle: "🕳️ Siphon Well Pool",
     accumulating: "Accumulating",
     boiling: "🔥 Boiling",
@@ -52,19 +60,24 @@ const I18N = {
     betBtn: "Place Bet",
     cashoutBtn: (mult, est) => `Cash Out @ ${mult.toFixed(2)}x (+${est})`,
     waitingBtn: "Next round soon...",
+    shopTitle: "⭐ Stars Item Shop",
+    skuShield: "🛡️ Shield x3",
+    skuRadar: "📡 Radar 24h",
+    skuVip: "👑 VIP 30d",
     myBets: "My Bets This Round",
     noBets: "No bets placed yet",
     cashedOut: (m, p) => `Cashed ${Number(m).toFixed(2)}x · +${Number(p).toFixed(2)}`,
     waitingOut: "In flight",
     busted: "Busted",
-    checkinOk: "Checked in +500 PTS!"
+    checkinOk: (r) => `Checked in +${r} PTS!`,
+    inviteCopied: "Invite link copied! Both get +1000 PTS & 1 Shield.",
+    paySuccess: "Stars payment succeeded! Item delivered."
   }
 };
 
 let lang = "zh";
 let clockOffsetMs = 0;
 let state = null;
-let lastCashedRoundId = null;
 
 const el = (id) => document.getElementById(id);
 const canvas = el("gameCanvas");
@@ -88,6 +101,7 @@ function setToast(msg) {
 
 function applyStaticLang() {
   const d = t();
+  el("inviteBtn").textContent = d.invite;
   el("checkinBtn").textContent = d.checkin;
   el("langBtn").textContent = lang === "zh" ? "EN" : "中文";
   el("lblBalance").textContent = d.balance;
@@ -97,6 +111,10 @@ function applyStaticLang() {
   el("lblBetAmount").textContent = d.betAmount;
   el("lblAutoCashout").textContent = d.autoCashout;
   el("lblUseShield").textContent = d.useShield;
+  el("lblShop").textContent = d.shopTitle;
+  el("skuShieldTitle").textContent = d.skuShield;
+  el("skuRadarTitle").textContent = d.skuRadar;
+  el("skuVipTitle").textContent = d.skuVip;
   el("lblMyBets").textContent = d.myBets;
 }
 
@@ -131,10 +149,11 @@ function getClientMultiplier() {
 function renderAll() {
   if (!state) return;
   const d = t();
-  const { user, well, round, myBets, recentRounds } = state;
+  const { user, well, round, myBets, recentRounds, inviteCount } = state;
 
   el("balanceVal").textContent = Number(user.balance).toFixed(2);
   el("shieldVal").textContent = user.shield_count;
+  el("inviteVal").textContent = inviteCount || 0;
   el("roundBadge").textContent = `ROUND #${round.round_id}`;
   el("seedHashText").textContent = round.server_seed_hash || "--";
 
@@ -230,7 +249,6 @@ function drawCanvas() {
   const h = canvas.height;
   ctx.clearRect(0, 0, w, h);
 
-  // 背景网格
   ctx.strokeStyle = "rgba(255, 255, 255, 0.05)";
   ctx.lineWidth = 1;
   for (let x = 0; x <= w; x += 60) {
@@ -259,7 +277,6 @@ function drawCanvas() {
   ctx.lineWidth = 4;
   ctx.stroke();
 
-  // 末端高亮光点
   ctx.beginPath();
   ctx.arc(endX, endY, 7, 0, Math.PI * 2);
   ctx.fillStyle = isCrashed ? "#EF4444" : "#F59E0B";
@@ -290,7 +307,6 @@ el("actionBtn").addEventListener("click", async () => {
         setToast(data.error || "Cashout failed");
         haptic("notify", "error");
       } else {
-        lastCashedRoundId = r.round_id;
         haptic("notify", "success");
         setToast(t().cashedOut(data.cashout_multiplier, data.payout));
         await fetchState();
@@ -335,13 +351,57 @@ el("checkinBtn").addEventListener("click", async () => {
     if (!res.ok) {
       setToast(data.error || "Check-in failed");
     } else {
-      setToast(t().checkinOk);
+      setToast(t().checkinOk(data.reward));
       haptic("notify", "success");
       await fetchState();
     }
   } catch (_) {
     setToast("Network error");
   }
+});
+
+el("inviteBtn").addEventListener("click", () => {
+  const tgId = state && state.user ? state.user.tg_id : 100001;
+  const link = `https://t.me/Pinhuntbot/app?startapp=ref_${tgId}`;
+  const shareText = lang === "zh"
+    ? "🕳️ 来 PinHunt 插针逃顶，一起灌满深井瓜分超级奖池！"
+    : "🕳️ Join PinHunt & fill the Siphon Well for huge jackpot splits!";
+  if (tg && tg.openTelegramLink) {
+    tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(shareText)}`);
+  } else if (navigator.clipboard) {
+    navigator.clipboard.writeText(link);
+    setToast(t().inviteCopied);
+  }
+});
+
+document.querySelectorAll(".shop-item[data-sku]").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const sku = btn.getAttribute("data-sku");
+    haptic("impact", "light");
+    try {
+      const res = await fetch("/api/invoice", {
+        method: "POST",
+        headers: headersBase,
+        body: JSON.stringify({ sku, lang })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setToast(data.error || "Invoice failed");
+        return;
+      }
+      if (tg && tg.openInvoice) {
+        tg.openInvoice(data.invoiceLink, async (status) => {
+          if (status === "paid") {
+            haptic("notify", "success");
+            setToast(t().paySuccess);
+            await fetchState();
+          }
+        });
+      }
+    } catch (_) {
+      setToast("Network error");
+    }
+  });
 });
 
 el("langBtn").addEventListener("click", () => {

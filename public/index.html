@@ -15,6 +15,7 @@
         <span id="roundBadge" class="badge">ROUND #--</span>
       </div>
       <div class="top-actions">
+        <button id="inviteBtn" class="btn-ghost">邀请 +1000</button>
         <button id="checkinBtn" class="btn-chip">签到 +500</button>
         <button id="langBtn" class="btn-ghost">EN</button>
       </div>
@@ -26,8 +27,8 @@
         <div id="balanceVal" class="balance-num">1000.00</div>
       </div>
       <div class="wallet-right">
-        <div id="lblShield" class="muted-sm">防爆护盾</div>
-        <div id="shieldVal" class="shield-num">0</div>
+        <div id="lblShield" class="muted-sm">护盾 / 好友</div>
+        <div class="shield-num"><span id="shieldVal">0</span> 🛡️ · <span id="inviteVal">0</span> 👥</div>
       </div>
     </section>
 
@@ -86,6 +87,24 @@
 
       <button id="actionBtn" class="btn-primary">立即下注</button>
       <div id="statusToast" class="toast"></div>
+    </section>
+
+    <section class="shop-card">
+      <div id="lblShop" class="section-title">⭐ Stars 道具补给站</div>
+      <div class="shop-grid">
+        <button class="shop-item" data-sku="shield_3">
+          <div id="skuShieldTitle" class="shop-name">🛡️ 护盾 ×3</div>
+          <div class="shop-price">15 ⭐</div>
+        </button>
+        <button class="shop-item" data-sku="radar_24h">
+          <div id="skuRadarTitle" class="shop-name">📡 探测仪 24h</div>
+          <div class="shop-price">50 ⭐</div>
+        </button>
+        <button class="shop-item" data-sku="vip_30d">
+          <div id="skuVipTitle" class="shop-name">👑 VIP 30天</div>
+          <div class="shop-price">100 ⭐</div>
+        </button>
+      </div>
     </section>
 
     <section class="bets-card">

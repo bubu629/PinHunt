@@ -404,3 +404,44 @@ body {
   color: var(--red);
   font-weight: 700;
 }
+
+.shop-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 12px 14px;
+}
+
+.shop-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.shop-item {
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 6px;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.shop-item:active {
+  transform: scale(0.97);
+}
+
+.shop-name {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.shop-price {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--amber);
+}

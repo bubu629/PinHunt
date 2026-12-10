@@ -1,7 +1,34 @@
 const BETTING_DURATION_MS = 5000;
 const CRASH_DISPLAY_MS = 3000;
-const GROWTH_RATE = 0.08; // M(t) = exp(0.08 * t_seconds)
+const GROWTH_RATE = 0.08;
 const WELL_SIPHON_RATE = 0.05;
+
+const SHOP_ITEMS = {
+  shield_3: {
+    sku: "shield_3",
+    stars: 15,
+    title_zh: "防爆护盾 ×3",
+    title_en: "Pin Shield x3",
+    desc_zh: "曲线在 1.25x 内秒爆时自动退还 80% 本金",
+    desc_en: "Refunds 80% bet if pin crashes <= 1.25x"
+  },
+  radar_24h: {
+    sku: "radar_24h",
+    stars: 50,
+    title_zh: "深井探测仪 (24小时)",
+    title_en: "Well Radar (24h)",
+    desc_zh: "井喷狂欢局瓜分权重 +15%",
+    desc_en: "+15% Siphon Well eruption payout weight for 24h"
+  },
+  vip_30d: {
+    sku: "vip_30d",
+    stars: 100,
+    title_zh: "VIP 铭牌 (30天)",
+    title_en: "VIP Pass (30d)",
+    desc_zh: "每日签到筹码翻倍 (1000 PTS/天)",
+    desc_en: "2x daily check-in rewards (1000 PTS/day)"
+  }
+};
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -34,10 +61,8 @@ async function sha256Hex(input) {
 
 async function generateCrashPoint(serverSeed) {
   const hex = await sha256Hex(serverSeed);
-  // 取前 8 个十六进制字符（32位无符号整数）
   const intVal = parseInt(hex.slice(0, 8), 16);
   const r = intVal / 0xffffffff;
-  // ~3% 秒爆概率 (1.00x)，其余按 97% RTP 分布
   if (r < 0.03) return 1.0;
   const houseEdge = 0.97;
   const raw = houseEdge / (1 - r);
@@ -59,7 +84,6 @@ async function verifyTelegramInitData(initData, botToken) {
   const dataCheckString = entries.map(([k, v]) => `${k}=${v}`).join("\n");
 
   if (!botToken) {
-    // 未配置 BOT_TOKEN 时仅解析 user 字段用于过渡联调
     const userRaw = params.get("user");
     return userRaw ? JSON.parse(userRaw) : null;
   }
@@ -97,18 +121,40 @@ async function getOrCreateUser(db, tgUser, startParam) {
     if (startParam && startParam.startsWith("ref_")) {
       const candidate = Number(startParam.replace("ref_", ""));
       if (Number.isInteger(candidate) && candidate > 0 && candidate !== tgId) {
-        inviterId = candidate;
+        const inviter = await db.prepare("SELECT tg_id FROM users WHERE tg_id = ?").bind(candidate).first();
+        if (inviter) inviterId = candidate;
       }
     }
-    await db.prepare(
-      `INSERT INTO users (tg_id, username, first_name, invited_by)
-       VALUES (?, ?, ?, ?)`
-    ).bind(
-      tgId,
-      tgUser?.username || "guest",
-      tgUser?.first_name || "Player",
-      inviterId
-    ).run();
+
+    const startBalance = inviterId ? 2000.0 : 1000.0;
+    const startShield = inviterId ? 1 : 0;
+
+    const stmts = [
+      db.prepare(
+        `INSERT INTO users (tg_id, username, first_name, balance, shield_count, invited_by)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      ).bind(
+        tgId,
+        tgUser?.username || "guest",
+        tgUser?.first_name || "Player",
+        startBalance,
+        startShield,
+        inviterId
+      )
+    ];
+
+    if (inviterId) {
+      stmts.push(
+        db.prepare(
+          `UPDATE users
+           SET balance = ROUND(balance + 1000.0, 2),
+               shield_count = shield_count + 1
+           WHERE tg_id = ?`
+        ).bind(inviterId)
+      );
+    }
+
+    await db.batch(stmts);
     user = await db.prepare("SELECT * FROM users WHERE tg_id = ?").bind(tgId).first();
   }
   return user;
@@ -122,14 +168,12 @@ async function ensureActiveRound(db) {
     return await createNewRound(db, nowMs, 0);
   }
 
-  // 1. 下注期结束 -> 进入飞行期
   if (round.status === "betting" && nowMs >= round.started_at) {
     await db.prepare("UPDATE game_rounds SET status = 'running' WHERE round_id = ?")
       .bind(round.round_id).run();
     round.status = "running";
   }
 
-  // 2. 飞行期检查是否达到爆仓时间
   if (round.status === "running") {
     const flightDurationMs = getElapsedForMultiplier(round.crash_point);
     const crashAtMs = round.started_at + flightDurationMs;
@@ -140,7 +184,6 @@ async function ensureActiveRound(db) {
     }
   }
 
-  // 3. 爆仓展示期结束 -> 开启下一局
   if (round.status === "crashed") {
     const flightDurationMs = getElapsedForMultiplier(round.crash_point);
     const crashAtMs = round.started_at + flightDurationMs;
@@ -192,7 +235,6 @@ async function settleRoundCrash(db, round) {
   await db.prepare("UPDATE game_rounds SET status = 'crashed' WHERE round_id = ? AND status = 'running'")
     .bind(round.round_id).run();
 
-  // 处理自动逃顶（auto_cashout <= crash_point 且尚未逃顶的注单）
   const pendingBets = await db.prepare(
     "SELECT * FROM bets WHERE round_id = ? AND cashout_multiplier IS NULL"
   ).bind(round.round_id).all();
@@ -207,7 +249,6 @@ async function settleRoundCrash(db, round) {
       await db.prepare("UPDATE users SET balance = ROUND(balance + ?, 2) WHERE tg_id = ?")
         .bind(payout, b.tg_id).run();
     } else if (b.used_shield && round.crash_point <= 1.25) {
-      // 防爆护盾：1.25x 内秒爆退还 80% 本金
       const refund = Number((b.bet_amount * 0.8).toFixed(2));
       await db.prepare("UPDATE bets SET payout = ? WHERE bet_id = ?")
         .bind(refund, b.bet_id).run();
@@ -216,21 +257,31 @@ async function settleRoundCrash(db, round) {
     }
   }
 
-  // 若为井喷局，派发 70% 井内奖池给在 >= 2.0x 逃顶的玩家
   if (round.is_eruption_round === 1) {
     const well = await db.prepare("SELECT * FROM siphon_wells WHERE well_id = 'global'").first();
     const winners = await db.prepare(
-      "SELECT * FROM bets WHERE round_id = ? AND cashout_multiplier >= 2.0"
+      `SELECT b.*, u.radar_expire_at
+       FROM bets b
+       JOIN users u ON b.tg_id = u.tg_id
+       WHERE b.round_id = ? AND b.cashout_multiplier >= 2.0`
     ).bind(round.round_id).all();
 
     const pool = Number(well?.current_pool || 0);
     const distributable = Number((pool * 0.7).toFixed(2));
     const list = winners.results || [];
-    const totalWeight = list.reduce((sum, item) => sum + Number(item.bet_amount), 0);
+    const nowSec = Math.floor(Date.now() / 1000);
+
+    const weightedList = list.map((item) => {
+      const hasRadar = Number(item.radar_expire_at || 0) > nowSec;
+      const weight = Number(item.bet_amount) * (hasRadar ? 1.15 : 1.0);
+      return { ...item, weight };
+    });
+
+    const totalWeight = weightedList.reduce((sum, item) => sum + item.weight, 0);
 
     if (distributable > 0 && totalWeight > 0) {
-      for (const w of list) {
-        const bonus = Number(((Number(w.bet_amount) / totalWeight) * distributable).toFixed(2));
+      for (const w of weightedList) {
+        const bonus = Number(((w.weight / totalWeight) * distributable).toFixed(2));
         await db.prepare("UPDATE bets SET well_bonus = ? WHERE bet_id = ?")
           .bind(bonus, w.bet_id).run();
         await db.prepare("UPDATE users SET balance = ROUND(balance + ?, 2) WHERE tg_id = ?")
@@ -239,15 +290,105 @@ async function settleRoundCrash(db, round) {
       const remainPool = Number((pool - distributable).toFixed(2));
       await db.prepare(
         "UPDATE siphon_wells SET current_pool = ?, status = 'accumulating', last_erupt_at = ?, updated_at = ? WHERE well_id = 'global'"
-      ).bind(remainPool, Math.floor(Date.now() / 1000), Math.floor(Date.now() / 1000)).run();
+      ).bind(remainPool, nowSec, nowSec).run();
 
       await db.prepare("UPDATE game_rounds SET well_payout_total = ? WHERE round_id = ?")
         .bind(distributable, round.round_id).run();
     } else {
       await db.prepare("UPDATE siphon_wells SET status = 'accumulating', updated_at = ? WHERE well_id = 'global'")
-        .bind(Math.floor(Date.now() / 1000)).run();
+        .bind(nowSec).run();
     }
   }
+}
+
+async function handleTelegramWebhook(request, env) {
+  if (env.WEBHOOK_SECRET) {
+    const tokenHeader = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
+    if (tokenHeader !== env.WEBHOOK_SECRET) {
+      return new Response("Unauthorized", { status: 401 });
+    }
+  }
+
+  const update = await request.json();
+  const botToken = env.BOT_TOKEN;
+
+  if (update.pre_checkout_query && botToken) {
+    await fetch(`https://api.telegram.org/bot${botToken}/answerPreCheckoutQuery`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pre_checkout_query_id: update.pre_checkout_query.id,
+        ok: true
+      })
+    });
+    return jsonResponse({ ok: true });
+  }
+
+  if (update.message && update.message.successful_payment) {
+    const sp = update.message.successful_payment;
+    const chargeId = sp.telegram_payment_charge_id;
+    let payload = {};
+    try {
+      payload = JSON.parse(sp.invoice_payload || "{}");
+    } catch (_) {}
+
+    const tgId = Number(payload.tg_id || update.message.from?.id);
+    const sku = payload.sku;
+    const item = SHOP_ITEMS[sku];
+
+    if (tgId && item && chargeId) {
+      const existing = await env.DB.prepare("SELECT charge_id FROM star_orders WHERE charge_id = ?")
+        .bind(chargeId).first();
+      if (!existing) {
+        const nowSec = Math.floor(Date.now() / 1000);
+        const stmts = [
+          env.DB.prepare(
+            "INSERT INTO star_orders (charge_id, tg_id, sku, stars) VALUES (?, ?, ?, ?)"
+          ).bind(chargeId, tgId, sku, sp.total_amount)
+        ];
+
+        if (sku === "shield_3") {
+          stmts.push(
+            env.DB.prepare("UPDATE users SET shield_count = shield_count + 3 WHERE tg_id = ?").bind(tgId)
+          );
+        } else if (sku === "radar_24h") {
+          stmts.push(
+            env.DB.prepare(
+              "UPDATE users SET radar_expire_at = MAX(radar_expire_at, ?) + 86400 WHERE tg_id = ?"
+            ).bind(nowSec, tgId)
+          );
+        } else if (sku === "vip_30d") {
+          stmts.push(
+            env.DB.prepare(
+              "UPDATE users SET vip_expire_at = MAX(vip_expire_at, ?) + 2592000 WHERE tg_id = ?"
+            ).bind(nowSec, tgId)
+          );
+        }
+
+        await env.DB.batch(stmts);
+      }
+    }
+    return jsonResponse({ ok: true });
+  }
+
+  if (update.message && update.message.text === "/start" && botToken) {
+    const chatId = update.message.chat.id;
+    await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: "🕳️ Welcome to PinHunt · Siphon Well!\nTap below to launch the game and hunt the jackpot well:",
+        reply_markup: {
+          inline_keyboard: [[
+            { text: "🚀 Play PinHunt", web_app: { url: "https://pinhunt.zhangbanzhuan.workers.dev" } }
+          ]]
+        }
+      })
+    });
+  }
+
+  return jsonResponse({ ok: true });
 }
 
 export default {
@@ -266,9 +407,17 @@ export default {
     const url = new URL(request.url);
     const db = env.DB;
 
+    if (url.pathname === "/api/webhook" && request.method === "POST") {
+      return await handleTelegramWebhook(request, env);
+    }
+
     if (url.pathname.startsWith("/api/")) {
       const initData = request.headers.get("X-TG-Init-Data") || "";
       const tgUser = await verifyTelegramInitData(initData, env.BOT_TOKEN);
+      if (env.BOT_TOKEN && !tgUser) {
+        return jsonResponse({ error: "Invalid Telegram initData" }, 401);
+      }
+
       const startParam = url.searchParams.get("startapp") || "";
       const user = await getOrCreateUser(db, tgUser, startParam);
       const round = await ensureActiveRound(db);
@@ -281,7 +430,6 @@ export default {
           ? round.crash_point
           : 1.0;
 
-      // 1. 获取全局状态与玩家信息
       if (url.pathname === "/api/state" && request.method === "GET") {
         const myBets = await db.prepare(
           "SELECT * FROM bets WHERE round_id = ? AND tg_id = ? ORDER BY bet_id DESC"
@@ -291,9 +439,14 @@ export default {
           "SELECT round_id, crash_point, is_eruption_round, well_payout_total FROM game_rounds WHERE status = 'crashed' ORDER BY round_id DESC LIMIT 12"
         ).all();
 
+        const inviteCountRow = await db.prepare(
+          "SELECT COUNT(*) AS cnt FROM users WHERE invited_by = ?"
+        ).bind(user.tg_id).first();
+
         return jsonResponse({
           nowMs,
           user,
+          inviteCount: inviteCountRow?.cnt || 0,
           well,
           round: {
             round_id: round.round_id,
@@ -311,7 +464,6 @@ export default {
         });
       }
 
-      // 2. 下注接口
       if (url.pathname === "/api/bet" && request.method === "POST") {
         if (round.status !== "betting") {
           return jsonResponse({ error: "当前不在下注阶段" }, 400);
@@ -380,7 +532,6 @@ export default {
         });
       }
 
-      // 3. 手动逃顶接口
       if (url.pathname === "/api/cashout" && request.method === "POST") {
         if (round.status !== "running") {
           return jsonResponse({ error: "当前不可逃顶" }, 400);
@@ -427,19 +578,49 @@ export default {
         });
       }
 
-      // 4. 每日签到接口
       if (url.pathname === "/api/checkin" && request.method === "POST") {
         const today = new Date().toISOString().slice(0, 10);
         if (user.last_checkin_date === today) {
           return jsonResponse({ error: "今日已签到" }, 400);
         }
-        const reward = 500;
+        const nowSec = Math.floor(Date.now() / 1000);
+        const isVip = Number(user.vip_expire_at || 0) > nowSec;
+        const reward = isVip ? 1000 : 500;
+
         await db.prepare(
           "UPDATE users SET balance = ROUND(balance + ?, 2), last_checkin_date = ? WHERE tg_id = ?"
         ).bind(reward, today, user.tg_id).run();
 
         const updatedUser = await db.prepare("SELECT * FROM users WHERE tg_id = ?").bind(user.tg_id).first();
         return jsonResponse({ ok: true, reward, user: updatedUser });
+      }
+
+      if (url.pathname === "/api/invoice" && request.method === "POST") {
+        if (!env.BOT_TOKEN) {
+          return jsonResponse({ error: "未配置 BOT_TOKEN" }, 500);
+        }
+        const body = await request.json();
+        const item = SHOP_ITEMS[body.sku];
+        if (!item) {
+          return jsonResponse({ error: "无效商品" }, 400);
+        }
+        const isEn = body.lang === "en";
+        const tgRes = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/createInvoiceLink`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: isEn ? item.title_en : item.title_zh,
+            description: isEn ? item.desc_en : item.desc_zh,
+            payload: JSON.stringify({ tg_id: user.tg_id, sku: item.sku }),
+            currency: "XTR",
+            prices: [{ label: isEn ? item.title_en : item.title_zh, amount: item.stars }]
+          })
+        });
+        const tgData = await tgRes.json();
+        if (!tgData.ok) {
+          return jsonResponse({ error: tgData.description || "创建订单失败" }, 400);
+        }
+        return jsonResponse({ ok: true, invoiceLink: tgData.result });
       }
 
       return jsonResponse({ error: "Not Found" }, 404);
