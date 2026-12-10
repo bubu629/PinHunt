@@ -378,10 +378,10 @@ async function handleTelegramWebhook(request, env) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         chat_id: chatId,
-        text: "🌊 Welcome to PinHunt · Abyssal Siphon!\nDive deep, dodge sea mines, grab sunken treasures, and cash out before implosion:",
+        text: "🕹️ Welcome to PinHunt Arcade Hub!\nPick a game inside the hub: PinHunt Submarine, Lights Out Cipher, or Pipe Bridge:",
         reply_markup: {
           inline_keyboard: [[
-            { text: "🤿 Dive in PinHunt", web_app: { url: "https://pinhunt.zhangbanzhuan.workers.dev" } }
+            { text: "🕹️ Open PinHunt Hub", web_app: { url: "https://pinhunt.zhangbanzhuan.workers.dev" } }
           ]]
         }
       })
@@ -443,10 +443,15 @@ export default {
           "SELECT COUNT(*) AS cnt FROM users WHERE invited_by = ?"
         ).bind(user.tg_id).first();
 
+        const puzzleStats = await db.prepare(
+          "SELECT game_key, MAX(level_num) AS max_level, SUM(clears) AS total_clears FROM puzzle_records WHERE tg_id = ? GROUP BY game_key"
+        ).bind(user.tg_id).all();
+
         return jsonResponse({
           nowMs,
           user,
           inviteCount: inviteCountRow?.cnt || 0,
+          puzzleStats: puzzleStats.results || [],
           well,
           round: {
             round_id: round.round_id,
@@ -462,6 +467,50 @@ export default {
           myBets: myBets.results || [],
           recentRounds: recentRounds.results || []
         });
+      }
+
+      // 智力小游戏通关领奖接口
+      if (url.pathname === "/api/puzzle/claim" && request.method === "POST") {
+        const body = await request.json();
+        const gameKey = String(body.gameKey || "");
+        const levelNum = Math.max(1, Math.min(200, Number(body.levelNum || 1)));
+        const moves = Math.max(1, Math.min(999, Number(body.moves || 1)));
+
+        if (!["lights_out", "pipe_bridge"].includes(gameKey)) {
+          return jsonResponse({ error: "无效智力游戏" }, 400);
+        }
+
+        const prev = await db.prepare(
+          "SELECT * FROM puzzle_records WHERE tg_id = ? AND game_key = ? AND level_num = ?"
+        ).bind(user.tg_id, gameKey, levelNum).first();
+
+        // 首次通关奖励 120 筹码，重复挑战通关奖励 30 筹码
+        const reward = prev ? 30 : 120;
+        const bestMoves = prev && prev.best_moves > 0 ? Math.min(prev.best_moves, moves) : moves;
+
+        await db.batch([
+          db.prepare(
+            `INSERT INTO puzzle_records (tg_id, game_key, level_num, clears, best_moves, updated_at)
+             VALUES (?, ?, ?, 1, ?, ?)
+             ON CONFLICT(tg_id, game_key, level_num) DO UPDATE SET
+               clears = clears + 1,
+               best_moves = ?,
+               updated_at = ?`
+          ).bind(
+            user.tg_id,
+            gameKey,
+            levelNum,
+            bestMoves,
+            Math.floor(Date.now() / 1000),
+            bestMoves,
+            Math.floor(Date.now() / 1000)
+          ),
+          db.prepare("UPDATE users SET balance = ROUND(balance + ?, 2) WHERE tg_id = ?")
+            .bind(reward, user.tg_id)
+        ]);
+
+        const updatedUser = await db.prepare("SELECT * FROM users WHERE tg_id = ?").bind(user.tg_id).first();
+        return jsonResponse({ ok: true, reward, firstClear: !prev, user: updatedUser });
       }
 
       if (url.pathname === "/api/bet" && request.method === "POST") {
@@ -538,7 +587,6 @@ export default {
         }
         const body = await request.json();
         const betId = Number(body.betId);
-        // 局内拾取深海宝藏带来的额外倍率加成（服务端做上限风控，单局最高 +1.50x）
         const rawTreasureBonus = Number(body.treasureBonus || 0);
         const safeTreasureBonus = Number.isFinite(rawTreasureBonus)
           ? Math.max(0, Math.min(1.5, Number(rawTreasureBonus.toFixed(2))))
