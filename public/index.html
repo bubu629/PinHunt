@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>PinHunt - Siphon Well</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pixi.js@8/dist/pixi.min.js"></script>
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
@@ -44,13 +45,13 @@
       <div class="progress-track">
         <div id="wellProgressBar" class="progress-fill" style="width: 10%;"></div>
       </div>
-      <div id="wellHint" class="well-hint">每笔下注 5% 自动注入深井 · 满井下一局 ≥2.0x 逃顶瓜分 70% 奖池</div>
+      <div id="wellHint" class="well-hint">每笔下注 5% 注入深井 · 满井下一局 ≥2.0x 逃顶瓜分 70% 奖池</div>
     </section>
 
     <section class="arena-card">
       <div id="historyStrip" class="history-strip"></div>
-      <div class="canvas-wrap">
-        <canvas id="gameCanvas" width="600" height="280"></canvas>
+      <div class="stage-wrap" id="stageWrap">
+        <div id="pixiContainer"></div>
         <div class="hud-overlay">
           <div id="multDisplay" class="mult-text">1.00x</div>
           <div id="phaseDisplay" class="phase-text">准备下注...</div>

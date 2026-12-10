@@ -78,10 +78,10 @@ const I18N = {
 let lang = "zh";
 let clockOffsetMs = 0;
 let state = null;
+let lastRoundStatus = null;
+let lastRoundId = null;
 
 const el = (id) => document.getElementById(id);
-const canvas = el("gameCanvas");
-const ctx = canvas.getContext("2d");
 
 function t() {
   return I18N[lang] || I18N.zh;
@@ -118,6 +118,230 @@ function applyStaticLang() {
   el("lblMyBets").textContent = d.myBets;
 }
 
+/* ================= PixiJS 游戏引擎层 ================= */
+const stageWrap = el("stageWrap");
+const pixiContainer = el("pixiContainer");
+const STAGE_W = 460;
+const STAGE_H = 220;
+
+const appPixi = new PIXI.Application();
+let gGrid, gWell, gTrail, gShip, gFx;
+let particles = [];
+let floatingTexts = [];
+let shakeFrames = 0;
+let pixiReady = false;
+
+async function initPixiEngine() {
+  if (!window.PIXI) return;
+  await appPixi.init({
+    width: STAGE_W,
+    height: STAGE_H,
+    backgroundColor: 0x131824,
+    antialias: true,
+    resolution: Math.min(window.devicePixelRatio || 1, 2),
+    autoDensity: true
+  });
+  pixiContainer.innerHTML = "";
+  pixiContainer.appendChild(appPixi.canvas);
+  appPixi.canvas.style.width = "100%";
+  appPixi.canvas.style.height = "220px";
+  appPixi.canvas.style.display = "block";
+
+  gGrid = new PIXI.Graphics();
+  gWell = new PIXI.Graphics();
+  gTrail = new PIXI.Graphics();
+  gFx = new PIXI.Graphics();
+
+  // 飞船容器（舰体 + 推进器尾焰）
+  gShip = new PIXI.Container();
+  const hull = new PIXI.Graphics();
+  hull.poly([12, 0, -10, -8, -6, 0, -10, 8]);
+  hull.fill(0x22d3ee);
+  hull.stroke({ width: 1.5, color: 0xffffff });
+
+  const flame = new PIXI.Graphics();
+  flame.poly([-7, -4, -18, 0, -7, 4]);
+  flame.fill(0xf59e0b);
+  flame.label = "flame";
+
+  gShip.addChild(flame, hull);
+  appPixi.stage.addChild(gGrid, gWell, gTrail, gFx, gShip);
+
+  // 初始星空粒子
+  for (let i = 0; i < 24; i++) {
+    particles.push({
+      kind: "star",
+      x: Math.random() * STAGE_W,
+      y: Math.random() * STAGE_H,
+      vx: -(0.3 + Math.random() * 0.9),
+      vy: 0,
+      alpha: 0.15 + Math.random() * 0.45,
+      size: 1 + Math.random() * 1.5,
+      color: 0x94a3b8
+    });
+  }
+
+  pixiReady = true;
+  appPixi.ticker.add(updatePixiScene);
+}
+
+function spawnBurst(x, y, color, count = 18) {
+  for (let i = 0; i < count; i++) {
+    const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+    const speed = 1.5 + Math.random() * 4.2;
+    particles.push({
+      kind: "spark",
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: 28 + Math.random() * 16,
+      maxLife: 44,
+      size: 2.2 + Math.random() * 2.2,
+      color
+    });
+  }
+}
+
+function spawnFloatingLabel(x, y, text, colorHex = "#34D399") {
+  const txt = new PIXI.Text({
+    text,
+    style: {
+      fontFamily: "-apple-system, BlinkMacSystemFont, sans-serif",
+      fontSize: 13,
+      fontWeight: "800",
+      fill: colorHex
+    }
+  });
+  txt.anchor.set(0.5);
+  txt.x = Math.min(STAGE_W - 60, Math.max(60, x));
+  txt.y = Math.max(24, y - 16);
+  appPixi.stage.addChild(txt);
+  floatingTexts.push({ node: txt, vy: -1.1, life: 55 });
+}
+
+function updatePixiScene(ticker) {
+  if (!pixiReady) return;
+  const dt = ticker.deltaTime || 1;
+  const timeSec = performance.now() / 1000;
+
+  // 画面抖动（插针爆仓瞬间）
+  if (shakeFrames > 0) {
+    shakeFrames -= dt;
+    appPixi.stage.x = (Math.random() - 0.5) * 8;
+    appPixi.stage.y = (Math.random() - 0.5) * 8;
+  } else {
+    appPixi.stage.x = 0;
+    appPixi.stage.y = 0;
+  }
+
+  // 1. 网格背景
+  gGrid.clear();
+  gGrid.stroke({ width: 1, color: 0xffffff, alpha: 0.04 });
+  for (let x = 0; x <= STAGE_W; x += 46) {
+    gGrid.moveTo(x, 0);
+    gGrid.lineTo(x, STAGE_H);
+  }
+  for (let y = 0; y <= STAGE_H; y += 44) {
+    gGrid.moveTo(0, y);
+    gGrid.lineTo(STAGE_W, y);
+  }
+
+  // 2. 底部深井液面波浪（反映抽水井水位进度）
+  const pool = state && state.well ? Number(state.well.current_pool || 0) : 5000;
+  const goal = state && state.well ? Number(state.well.trigger_threshold || 50000) : 50000;
+  const ratio = Math.min(1, Math.max(0.05, pool / goal));
+  const isErupt = state && state.round && state.round.is_eruption_round === 1;
+  const wellColor = isErupt ? 0xfbbf24 : (ratio >= 0.8 ? 0xf59e0b : 0x06b6d4);
+  const wellBaseY = STAGE_H - 12 - ratio * 22;
+
+  gWell.clear();
+  gWell.moveTo(0, STAGE_H);
+  for (let x = 0; x <= STAGE_W; x += 12) {
+    const wave = Math.sin(x * 0.035 + timeSec * (2.5 + ratio * 4)) * (2.5 + ratio * 3);
+    gWell.lineTo(x, wellBaseY + wave);
+  }
+  gWell.lineTo(STAGE_W, STAGE_H);
+  gWell.closePath();
+  gWell.fill({ color: wellColor, alpha: 0.18 });
+
+  // 3. 飞行轨迹与飞船位置
+  const mult = getClientMultiplier();
+  const isCrashed = state && state.round && state.round.status === "crashed";
+  const isRunning = state && state.round && state.round.status === "running";
+  const progress = Math.min(1, Math.max(0, (mult - 1) / 5));
+
+  const startX = 36;
+  const startY = STAGE_H - 36;
+  const endX = startX + progress * (STAGE_W - 84);
+  const endY = startY - Math.pow(progress, 0.82) * (STAGE_H - 86);
+  const ctrlX = startX + (endX - startX) * 0.58;
+  const ctrlY = startY;
+
+  gTrail.clear();
+  if (mult > 1.0 || isCrashed) {
+    gTrail.moveTo(startX, startY);
+    gTrail.quadraticCurveTo(ctrlX, ctrlY, endX, endY);
+    gTrail.stroke({
+      width: 3.5,
+      color: isCrashed ? 0xef4444 : (isErupt ? 0xfbbf24 : 0x22d3ee)
+    });
+  }
+
+  gShip.x = endX;
+  gShip.y = endY;
+  gShip.visible = !isCrashed;
+  const angle = -Math.atan2(Math.max(1, startY - endY), Math.max(1, endX - startX)) * 0.65;
+  gShip.rotation = angle;
+
+  const flameNode = gShip.getChildByLabel("flame");
+  if (flameNode) {
+    const pulse = isRunning ? (0.85 + Math.sin(timeSec * 28) * 0.35) : 0.4;
+    flameNode.scale.set(pulse, 1);
+  }
+
+  // 4. 粒子系统（星空 + 逃顶/爆仓火花）
+  gFx.clear();
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    if (p.kind === "star") {
+      const speedBoost = isRunning ? (1 + progress * 2.5) : 0.4;
+      p.x += p.vx * speedBoost * dt;
+      if (p.x < 0) {
+        p.x = STAGE_W;
+        p.y = Math.random() * STAGE_H;
+      }
+      gFx.circle(p.x, p.y, p.size);
+      gFx.fill({ color: p.color, alpha: p.alpha });
+    } else {
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt;
+      if (p.life <= 0) {
+        particles.splice(i, 1);
+      } else {
+        const a = Math.max(0, p.life / p.maxLife);
+        gFx.circle(p.x, p.y, p.size);
+        gFx.fill({ color: p.color, alpha: a });
+      }
+    }
+  }
+
+  // 5. 浮动收益字样
+  for (let i = floatingTexts.length - 1; i >= 0; i--) {
+    const ft = floatingTexts[i];
+    ft.node.y += ft.vy * dt;
+    ft.life -= dt;
+    ft.node.alpha = Math.max(0, ft.life / 55);
+    if (ft.life <= 0) {
+      appPixi.stage.removeChild(ft.node);
+      ft.node.destroy();
+      floatingTexts.splice(i, 1);
+    }
+  }
+}
+
+/* ================= 游戏状态与交互层 ================= */
 async function fetchState() {
   try {
     const q = startParam ? `?startapp=${encodeURIComponent(startParam)}` : "";
@@ -125,7 +349,25 @@ async function fetchState() {
     const data = await res.json();
     if (data && data.nowMs) {
       clockOffsetMs = data.nowMs - Date.now();
+      const prevStatus = lastRoundStatus;
+      const prevRoundId = lastRoundId;
       state = data;
+      const curStatus = state.round.status;
+      const curRoundId = state.round.round_id;
+
+      // 触发插针爆仓爆炸粒子与震动
+      if (pixiReady && curRoundId === prevRoundId && prevStatus === "running" && curStatus === "crashed") {
+        const mult = Number(state.round.crash_point || 1);
+        const progress = Math.min(1, Math.max(0, (mult - 1) / 5));
+        const endX = 36 + progress * (STAGE_W - 84);
+        const endY = STAGE_H - 36 - Math.pow(progress, 0.82) * (STAGE_H - 86);
+        spawnBurst(endX, endY, 0xef4444, 24);
+        shakeFrames = 10;
+        haptic("notify", "error");
+      }
+
+      lastRoundStatus = curStatus;
+      lastRoundId = curRoundId;
       renderAll();
     }
   } catch (err) {
@@ -244,51 +486,6 @@ function updateActionButton() {
   }
 }
 
-function drawCanvas() {
-  const w = canvas.width;
-  const h = canvas.height;
-  ctx.clearRect(0, 0, w, h);
-
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.05)";
-  ctx.lineWidth = 1;
-  for (let x = 0; x <= w; x += 60) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, h);
-    ctx.stroke();
-  }
-  for (let y = 0; y <= h; y += 56) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(w, y);
-    ctx.stroke();
-  }
-
-  const mult = getClientMultiplier();
-  const progress = Math.min(1, Math.max(0, (mult - 1) / 5));
-  const endX = 40 + progress * (w - 80);
-  const endY = h - 36 - Math.pow(progress, 0.85) * (h - 80);
-
-  const isCrashed = state && state.round && state.round.status === "crashed";
-  ctx.beginPath();
-  ctx.moveTo(30, h - 36);
-  ctx.quadraticCurveTo(30 + (endX - 30) * 0.55, h - 36, endX, endY);
-  ctx.strokeStyle = isCrashed ? "#EF4444" : "#22D3EE";
-  ctx.lineWidth = 4;
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(endX, endY, 7, 0, Math.PI * 2);
-  ctx.fillStyle = isCrashed ? "#EF4444" : "#F59E0B";
-  ctx.fill();
-}
-
-function frameLoop() {
-  updateActionButton();
-  drawCanvas();
-  requestAnimationFrame(frameLoop);
-}
-
 el("actionBtn").addEventListener("click", async () => {
   if (!state || !state.round) return;
   const r = state.round;
@@ -309,6 +506,10 @@ el("actionBtn").addEventListener("click", async () => {
       } else {
         haptic("notify", "success");
         setToast(t().cashedOut(data.cashout_multiplier, data.payout));
+        if (pixiReady && gShip) {
+          spawnBurst(gShip.x, gShip.y, 0x34d399, 20);
+          spawnFloatingLabel(gShip.x, gShip.y, `🪂 +${Number(data.payout).toFixed(0)}`, "#34D399");
+        }
         await fetchState();
       }
     } catch (_) {
@@ -335,6 +536,9 @@ el("actionBtn").addEventListener("click", async () => {
       } else {
         setToast("");
         haptic("notify", "success");
+        if (pixiReady) {
+          spawnFloatingLabel(STAGE_W / 2, STAGE_H - 28, `💧 +${(amount * 0.05).toFixed(1)} WELL`, "#F59E0B");
+        }
         await fetchState();
       }
     } catch (_) {
@@ -418,6 +622,8 @@ document.querySelectorAll(".btn-mini[data-amt]").forEach((btn) => {
 });
 
 applyStaticLang();
-fetchState();
-setInterval(fetchState, 1200);
-requestAnimationFrame(frameLoop);
+initPixiEngine().then(() => {
+  fetchState();
+  setInterval(fetchState, 1200);
+  setInterval(updateActionButton, 80);
+});
