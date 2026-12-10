@@ -18,11 +18,11 @@ const I18N = {
     accumulating: "蓄水期",
     boiling: "🔥 沸腾预警",
     erupting: "💥 井喷狂欢局",
-    wellHint: "每笔下注 5% 注入深海井 · 满井下一局 ≥2.0x 逃顶瓜分 70% 奖池",
+    wellHint: "滑动屏幕控深躲水雷、撞宝箱叠倍率！每注 5% 注入深井，满井 ≥2.0x 瓜分 70%",
     bettingPhase: (sec) => `下潜准备 ${sec}s`,
-    runningPhase: "深海寻宝中 · 随时发射浮标逃顶",
+    runningPhase: "上下滑动躲水雷 · 撞宝箱加倍率",
     crashedPhase: (mult) => `水压插针爆仓 @ ${Number(mult).toFixed(2)}x`,
-    activePosition: (amt, mult) => `艇载 ${Number(amt).toFixed(0)} · 捞取 ${(Number(amt) * mult).toFixed(1)}`,
+    activePosition: (amt, mult, bonus) => `艇载 ${Number(amt).toFixed(0)} · 宝藏 +${bonus.toFixed(2)}x · 捞取 ${(Number(amt) * (mult + bonus)).toFixed(1)}`,
     eruptionBanner: "💥 井喷局：≥2.0x 逃顶瓜分 70% 热泉奖池",
     betAmount: "下注金额",
     autoCashout: "自动逃顶 (可选)",
@@ -52,11 +52,11 @@ const I18N = {
     accumulating: "Accumulating",
     boiling: "🔥 Boiling",
     erupting: "💥 ERUPTION ROUND",
-    wellHint: "5% of each bet flows to the abyssal well · Full well splits 70% at ≥2.0x",
+    wellHint: "Drag vertically to dodge sea mines & grab chests! 5% flows to well; ≥2.0x splits 70%",
     bettingPhase: (sec) => `Dive in ${sec}s`,
-    runningPhase: "Deep diving · Launch buoy anytime",
+    runningPhase: "Drag up/down: dodge mines, grab chests",
     crashedPhase: (mult) => `Hull implosion @ ${Number(mult).toFixed(2)}x`,
-    activePosition: (amt, mult) => `Cargo ${Number(amt).toFixed(0)} · Est ${(Number(amt) * mult).toFixed(1)}`,
+    activePosition: (amt, mult, bonus) => `Stake ${Number(amt).toFixed(0)} · Chest +${bonus.toFixed(2)}x · Est ${(Number(amt) * (mult + bonus)).toFixed(1)}`,
     eruptionBanner: "💥 ERUPTION: ≥2.0x splits 70% well!",
     betAmount: "Bet Amount",
     autoCashout: "Auto Cashout (opt)",
@@ -88,6 +88,7 @@ let lastRoundStatus = null;
 let lastRoundId = null;
 let reachedMilestones = new Set();
 let phaserSceneRef = null;
+let roundTreasureBonus = 0; // 当前局拾取深海宝藏累计的额外倍率
 
 const el = (id) => document.getElementById(id);
 
@@ -117,6 +118,22 @@ function playTone(type = "bet") {
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
       osc.start(now);
       osc.stop(now + 0.1);
+    } else if (type === "chest") {
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(780, now);
+      osc.frequency.exponentialRampToValueAtTime(1380, now + 0.12);
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      osc.start(now);
+      osc.stop(now + 0.14);
+    } else if (type === "mine") {
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(160, now);
+      osc.frequency.exponentialRampToValueAtTime(65, now + 0.22);
+      gain.gain.setValueAtTime(0.11, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc.start(now);
+      osc.stop(now + 0.24);
     } else if (type === "cashout") {
       osc.type = "sine";
       osc.frequency.setValueAtTime(640, now);
@@ -178,7 +195,7 @@ function applyStaticLang() {
   el("lblMyBets").textContent = d.myBets;
 }
 
-/* ================= Phaser 3 深海潜艇游戏场景 ================= */
+/* ================= Phaser 3 深海潜艇：躲避水雷 & 拾取宝藏场景 ================= */
 const GAME_W = 460;
 const GAME_H = 260;
 
@@ -186,6 +203,11 @@ class AbyssalScene extends Phaser.Scene {
   constructor() {
     super("AbyssalScene");
     this.siphonBeamTimer = 0;
+    this.spawnTimer = 0;
+    this.entities = []; // { kind: 'mine' | 'chest' | 'pearl', container, x, y, vx, vy, radius, value }
+    this.targetOffsetY = 0;
+    this.currentOffsetY = 0;
+    this.invulnTimer = 0;
   }
 
   create() {
@@ -193,9 +215,7 @@ class AbyssalScene extends Phaser.Scene {
     this.bgGfx = this.add.graphics();
     this.wellGfx = this.add.graphics();
     this.trailGfx = this.add.graphics();
-    this.fxGfx = this.add.graphics();
 
-    // 使用 Phaser 几何纹理生成粒子贴图
     const pGfx = this.make.graphics({ x: 0, y: 0, add: false });
     pGfx.fillStyle(0xffffff, 1);
     pGfx.fillCircle(4, 4, 4);
@@ -227,7 +247,7 @@ class AbyssalScene extends Phaser.Scene {
       gravityY: 140
     });
 
-    // 深海潜艇容器（Phaser Container + 内部部件）
+    // 深海潜艇实体
     this.subContainer = this.add.container(46, GAME_H - 58);
 
     const beam = this.add.polygon(26, 0, [0, -3, 26, -12, 26, 12, 0, 3], 0xfef08a, 0.14);
@@ -250,9 +270,113 @@ class AbyssalScene extends Phaser.Scene {
     window1.setStrokeStyle(1.2, 0x0c4a6e);
     const window2 = this.add.circle(-4, 0, 2.4, 0x7dd3fc);
 
-    this.subContainer.add([beam, prop, finTop, finBot, tower, hull, window1, window2]);
+    // 机动方向指示微光环
+    const maneuverRing = this.add.circle(0, 0, 18);
+    maneuverRing.setStrokeStyle(1, 0x38bdf8, 0.25);
+
+    this.subContainer.add([maneuverRing, beam, prop, finTop, finBot, tower, hull, window1, window2]);
     this.subProp = prop;
     this.subBeam = beam;
+
+    // 触控与鼠标上下机动控制（在画布上按下/拖动上下调整潜艇深度偏移）
+    this.input.on("pointerdown", (pointer) => {
+      this.adjustDepthByPointer(pointer.y);
+    });
+    this.input.on("pointermove", (pointer) => {
+      if (pointer.isDown) {
+        this.adjustDepthByPointer(pointer.y);
+      }
+    });
+  }
+
+  adjustDepthByPointer(pointerY) {
+    // 把画布纵向划分为上下机动区，映射到 -58px ~ +58px 的垂直规避偏移
+    const norm = Phaser.Math.Clamp((pointerY - GAME_H * 0.45) / (GAME_H * 0.45), -1, 1);
+    this.targetOffsetY = norm * 62;
+  }
+
+  clearEntities() {
+    for (const ent of this.entities) {
+      if (ent.container) ent.container.destroy();
+    }
+    this.entities = [];
+    this.targetOffsetY = 0;
+    this.currentOffsetY = 0;
+  }
+
+  spawnHazardOrTreasure() {
+    const roll = Math.random();
+    const spawnX = GAME_W + 24;
+    const spawnY = Phaser.Math.Between(36, GAME_H - 54);
+    const c = this.add.container(spawnX, spawnY);
+
+    if (roll < 0.48) {
+      // 深渊带刺水雷（红色闪烁引信）
+      const body = this.add.circle(0, 0, 10, 0x1e293b);
+      body.setStrokeStyle(2, 0xef4444);
+      const spikes = this.add.graphics();
+      spikes.lineStyle(2, 0xf87171, 1);
+      for (let a = 0; a < Math.PI * 2; a += Math.PI / 4) {
+        spikes.moveTo(Math.cos(a) * 9, Math.sin(a) * 9);
+        spikes.lineTo(Math.cos(a) * 14, Math.sin(a) * 14);
+      }
+      spikes.strokePath();
+      const core = this.add.circle(0, 0, 3.5, 0xef4444);
+      c.add([spikes, body, core]);
+
+      this.entities.push({
+        kind: "mine",
+        container: c,
+        x: spawnX,
+        y: spawnY,
+        vx: -(115 + Math.random() * 55),
+        vy: Math.sin(spawnY) * 12,
+        radius: 17,
+        core
+      });
+    } else if (roll < 0.78) {
+      // 深海黄金宝箱（+0.15x ~ +0.25x 倍率加成）
+      const glow = this.add.circle(0, 0, 15, 0xfbbf24, 0.22);
+      const box = this.add.graphics();
+      box.fillStyle(0xd97706, 1);
+      box.fillRoundedRect(-10, -7, 20, 14, 3);
+      box.lineStyle(1.5, 0xfef08a, 1);
+      box.strokeRoundedRect(-10, -7, 20, 14, 3);
+      box.fillStyle(0xfef08a, 1);
+      box.fillRect(-10, -2, 20, 3);
+      box.fillCircle(0, 0, 2.5);
+      c.add([glow, box]);
+
+      const bonus = Number((0.15 + Math.floor(Math.random() * 3) * 0.05).toFixed(2));
+      this.entities.push({
+        kind: "chest",
+        container: c,
+        x: spawnX,
+        y: spawnY,
+        vx: -(95 + Math.random() * 45),
+        vy: 0,
+        radius: 19,
+        value: bonus
+      });
+    } else {
+      // 发光能量珍珠（+0.05x ~ +0.10x 倍率加成）
+      const halo = this.add.circle(0, 0, 12, 0x22d3ee, 0.22);
+      const pearl = this.add.circle(0, 0, 6.5, 0xe0f2fe);
+      pearl.setStrokeStyle(1.5, 0x38bdf8);
+      c.add([halo, pearl]);
+
+      const bonus = Math.random() > 0.5 ? 0.1 : 0.05;
+      this.entities.push({
+        kind: "pearl",
+        container: c,
+        x: spawnX,
+        y: spawnY,
+        vx: -(105 + Math.random() * 50),
+        vy: 0,
+        radius: 17,
+        value: bonus
+      });
+    }
   }
 
   triggerSiphonBeam() {
@@ -364,19 +488,23 @@ class AbyssalScene extends Phaser.Scene {
       }
     }
 
-    // 航迹与潜艇位置
+    // 航迹与潜艇位置（基础轨迹高度 + 玩家上下躲避偏移）
     const progress = Phaser.Math.Clamp((mult - 1) / 5, 0, 1);
     const startX = 46;
     const startY = GAME_H - 58;
-    const endX = startX + progress * (GAME_W - 96);
-    const endY = startY - Math.pow(progress, 0.82) * (GAME_H - 106);
+    const baseEndX = startX + progress * (GAME_W - 110);
+    const baseEndY = startY - Math.pow(progress, 0.82) * (GAME_H - 112);
+
+    this.currentOffsetY = Phaser.Math.Linear(this.currentOffsetY, isRunning ? this.targetOffsetY : 0, 0.14);
+    const subX = baseEndX;
+    const subY = Phaser.Math.Clamp(baseEndY + this.currentOffsetY, 26, wellTopY - 14);
 
     this.trailGfx.clear();
     if (mult > 1.0 || isCrashed) {
       const curve = new Phaser.Curves.QuadraticBezier(
         new Phaser.Math.Vector2(startX, startY),
-        new Phaser.Math.Vector2(startX + (endX - startX) * 0.58, startY),
-        new Phaser.Math.Vector2(endX, endY)
+        new Phaser.Math.Vector2(startX + (subX - startX) * 0.55, startY),
+        new Phaser.Math.Vector2(subX, subY)
       );
       const pts = curve.getPoints(28);
       this.trailGfx.lineStyle(4, isCrashed ? 0xef4444 : (isErupt ? 0xfbbf24 : 0x22d3ee), 1);
@@ -384,8 +512,16 @@ class AbyssalScene extends Phaser.Scene {
     }
 
     this.subContainer.setVisible(!isCrashed);
-    this.subContainer.setPosition(endX, endY);
-    const pitch = -Math.atan2(Math.max(1, startY - endY), Math.max(1, endX - startX)) * 0.55;
+    this.subContainer.setPosition(subX, subY);
+
+    if (this.invulnTimer > 0) {
+      this.invulnTimer -= dtSec;
+      this.subContainer.setAlpha(Math.sin(tSec * 30) > 0 ? 1 : 0.35);
+    } else {
+      this.subContainer.setAlpha(1);
+    }
+
+    const pitch = -Math.atan2(Math.max(1, startY - subY), Math.max(1, subX - startX)) * 0.52;
     this.subContainer.setRotation(pitch + (isRunning ? Math.sin(tSec * 8) * 0.04 : 0));
 
     if (this.subProp) {
@@ -393,6 +529,69 @@ class AbyssalScene extends Phaser.Scene {
     }
     if (this.subBeam) {
       this.subBeam.setAlpha(isRunning ? (0.65 + Math.sin(tSec * 6) * 0.25) : 0.15);
+    }
+
+    // 生成与更新水雷 / 深海宝藏
+    if (isRunning) {
+      this.spawnTimer -= dtSec;
+      if (this.spawnTimer <= 0) {
+        this.spawnHazardOrTreasure();
+        this.spawnTimer = 0.75 + Math.random() * 0.55;
+      }
+    }
+
+    for (let i = this.entities.length - 1; i >= 0; i--) {
+      const ent = this.entities[i];
+      ent.x += ent.vx * dtSec;
+      ent.y += Math.sin(tSec * 3 + i) * 14 * dtSec;
+      ent.container.setPosition(ent.x, ent.y);
+
+      if (ent.kind === "mine") {
+        ent.container.rotation += 1.4 * dtSec;
+        if (ent.core) ent.core.setAlpha(0.45 + Math.abs(Math.sin(tSec * 9)) * 0.55);
+      }
+
+      // 与潜艇碰撞检测
+      if (isRunning && !isCrashed) {
+        const dist = Phaser.Math.Distance.Between(subX, subY, ent.x, ent.y);
+        if (dist <= ent.radius + 13) {
+          if (ent.kind === "mine") {
+            if (this.invulnTimer <= 0) {
+              this.invulnTimer = 1.1;
+              this.sparkEmitter.setParticleTint(0xef4444);
+              this.sparkEmitter.explode(18, ent.x, ent.y);
+              this.cameras.main.shake(180, 0.007);
+              playTone("mine");
+              haptic("notify", "error");
+
+              if (roundTreasureBonus > 0) {
+                const lost = Number(Math.min(roundTreasureBonus, 0.2).toFixed(2));
+                roundTreasureBonus = Number(Math.max(0, roundTreasureBonus - lost).toFixed(2));
+                this.showFloatingText(subX, subY - 18, `💣 -${lost.toFixed(2)}x`, "#F87171");
+              } else {
+                this.showFloatingText(subX, subY - 18, "💣 MINE HIT!", "#F87171");
+              }
+            }
+          } else {
+            // 拾取宝箱或珍珠
+            roundTreasureBonus = Number(Math.min(1.5, roundTreasureBonus + ent.value).toFixed(2));
+            this.sparkEmitter.setParticleTint(ent.kind === "chest" ? 0xfbbf24 : 0x22d3ee);
+            this.sparkEmitter.explode(14, ent.x, ent.y);
+            playTone("chest");
+            haptic("impact", "light");
+            const icon = ent.kind === "chest" ? "💎" : "🫧";
+            this.showFloatingText(subX, subY - 18, `${icon} +${ent.value.toFixed(2)}x`, "#FDE047");
+          }
+          ent.container.destroy();
+          this.entities.splice(i, 1);
+          continue;
+        }
+      }
+
+      if (ent.x < -30 || !isRunning) {
+        ent.container.destroy();
+        this.entities.splice(i, 1);
+      }
     }
 
     this.bubbleEmitter.setFrequency(isRunning ? 75 : 180);
@@ -425,6 +624,8 @@ async function fetchState() {
 
       if (curRoundId !== prevRoundId) {
         reachedMilestones = new Set();
+        roundTreasureBonus = 0;
+        if (phaserSceneRef) phaserSceneRef.clearEntities();
       }
 
       if (phaserSceneRef && curRoundId === prevRoundId && prevStatus === "running" && curStatus === "crashed") {
@@ -518,7 +719,8 @@ function updateActionButton() {
   if (!state || !state.round) return;
   const d = t();
   const r = state.round;
-  const mult = getClientMultiplier();
+  const baseMult = getClientMultiplier();
+  const effectiveMult = Number((baseMult + roundTreasureBonus).toFixed(2));
   const btn = el("actionBtn");
   const activeBet = (state.myBets || []).find((b) => b.cashout_multiplier === null);
 
@@ -535,21 +737,23 @@ function updateActionButton() {
   } else if (r.status === "running") {
     el("phaseDisplay").textContent = d.runningPhase;
     el("multDisplay").className = "mult-text";
-    el("multDisplay").textContent = `${mult.toFixed(2)}x`;
+    el("multDisplay").textContent = roundTreasureBonus > 0
+      ? `${effectiveMult.toFixed(2)}x`
+      : `${baseMult.toFixed(2)}x`;
     if (activeBet) {
-      el("subHudDisplay").textContent = d.activePosition(activeBet.bet_amount, mult);
-      const est = (Number(activeBet.bet_amount) * mult).toFixed(2);
+      el("subHudDisplay").textContent = d.activePosition(activeBet.bet_amount, baseMult, roundTreasureBonus);
+      const est = (Number(activeBet.bet_amount) * effectiveMult).toFixed(2);
       btn.disabled = false;
       btn.classList.add("cashout");
-      btn.textContent = d.cashoutBtn(mult, est);
+      btn.textContent = d.cashoutBtn(effectiveMult, est);
     } else {
       btn.disabled = true;
       btn.textContent = d.waitingBtn;
     }
   } else {
-    el("phaseDisplay").textContent = d.crashedPhase(mult);
+    el("phaseDisplay").textContent = d.crashedPhase(baseMult);
     el("multDisplay").className = "mult-text crashed";
-    el("multDisplay").textContent = `${mult.toFixed(2)}x`;
+    el("multDisplay").textContent = `${baseMult.toFixed(2)}x`;
     btn.disabled = true;
     btn.textContent = d.waitingBtn;
   }
@@ -566,7 +770,7 @@ el("actionBtn").addEventListener("click", async () => {
       const res = await fetch("/api/cashout", {
         method: "POST",
         headers: headersBase,
-        body: JSON.stringify({ betId: activeBet.bet_id })
+        body: JSON.stringify({ betId: activeBet.bet_id, treasureBonus: roundTreasureBonus })
       });
       const data = await res.json();
       if (!res.ok) {
@@ -646,8 +850,8 @@ el("inviteBtn").addEventListener("click", () => {
   const tgId = state && state.user ? state.user.tg_id : 100001;
   const link = `https://t.me/Pinhuntbot/app?startapp=ref_${tgId}`;
   const shareText = lang === "zh"
-    ? "🌊 来 PinHunt 深海潜艇逃顶，一起灌满热泉井瓜分超级奖池！"
-    : "🌊 Join PinHunt Abyssal Sub & fill the Siphon Well for huge jackpot splits!";
+    ? "🌊 来 PinHunt 深海潜艇逃顶，躲水雷捞宝箱，一起灌满热泉井瓜分超级奖池！"
+    : "🌊 Join PinHunt Abyssal Sub! Dodge sea mines, grab chests & split the Siphon Well!";
   if (tg && tg.openTelegramLink) {
     tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(shareText)}`);
   } else if (navigator.clipboard) {

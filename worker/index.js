@@ -9,8 +9,8 @@ const SHOP_ITEMS = {
     stars: 15,
     title_zh: "防爆护盾 ×3",
     title_en: "Pin Shield x3",
-    desc_zh: "曲线在 1.25x 内秒爆时自动退还 80% 本金",
-    desc_en: "Refunds 80% bet if pin crashes <= 1.25x"
+    desc_zh: "1.25x 内秒爆退还 80% 本金，或抵挡深海水雷",
+    desc_en: "Refunds 80% bet if crash <= 1.25x or blocks sea mines"
   },
   radar_24h: {
     sku: "radar_24h",
@@ -378,10 +378,10 @@ async function handleTelegramWebhook(request, env) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         chat_id: chatId,
-        text: "🕳️ Welcome to PinHunt · Siphon Well!\nTap below to launch the game and hunt the jackpot well:",
+        text: "🌊 Welcome to PinHunt · Abyssal Siphon!\nDive deep, dodge sea mines, grab sunken treasures, and cash out before implosion:",
         reply_markup: {
           inline_keyboard: [[
-            { text: "🚀 Play PinHunt", web_app: { url: "https://pinhunt.zhangbanzhuan.workers.dev" } }
+            { text: "🤿 Dive in PinHunt", web_app: { url: "https://pinhunt.zhangbanzhuan.workers.dev" } }
           ]]
         }
       })
@@ -538,6 +538,11 @@ export default {
         }
         const body = await request.json();
         const betId = Number(body.betId);
+        // 局内拾取深海宝藏带来的额外倍率加成（服务端做上限风控，单局最高 +1.50x）
+        const rawTreasureBonus = Number(body.treasureBonus || 0);
+        const safeTreasureBonus = Number.isFinite(rawTreasureBonus)
+          ? Math.max(0, Math.min(1.5, Number(rawTreasureBonus.toFixed(2))))
+          : 0;
 
         const bet = await db.prepare(
           "SELECT * FROM bets WHERE bet_id = ? AND tg_id = ? AND round_id = ?"
@@ -553,7 +558,8 @@ export default {
           return jsonResponse({ error: "已插针爆仓，逃顶失败" }, 400);
         }
 
-        const cashoutMult = Math.max(1.01, Math.min(round.crash_point, getMultiplierAtElapsed(checkNow - round.started_at)));
+        const baseMult = Math.max(1.01, Math.min(round.crash_point, getMultiplierAtElapsed(checkNow - round.started_at)));
+        const cashoutMult = Number((baseMult + safeTreasureBonus).toFixed(2));
         const payout = Number((bet.bet_amount * cashoutMult).toFixed(2));
 
         await db.batch([
@@ -572,6 +578,7 @@ export default {
         return jsonResponse({
           ok: true,
           cashout_multiplier: cashoutMult,
+          treasure_bonus: safeTreasureBonus,
           payout,
           user: updatedUser,
           myBets: myBets.results || []
