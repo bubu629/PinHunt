@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>PinHunt - Game Hub</title>
+  <title>PinHunt - Detective & Logic Hub</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
   <link rel="stylesheet" href="./style.css" />
@@ -38,12 +38,36 @@
 
     <!-- 合集大厅视图 -->
     <section id="viewHub" class="hub-view">
-      <div id="lblHubTitle" class="hub-section-title">选择想玩的游戏</div>
+      <div id="lblHubTitle" class="hub-section-title">侦探推理 · 高阶逻辑 · 深海博弈</div>
+
+      <div class="game-card detective-accent">
+        <div class="game-card-top">
+          <div>
+            <div class="game-tag">B · DETECTIVE DOSSIER</div>
+            <div class="game-name">🕵️ 侦探档案 · 现场推理</div>
+          </div>
+          <span id="statDetective" class="game-reward">首破 +200</span>
+        </div>
+        <div id="descDetective" class="game-desc">现场物证勘查、时间线还原、人物口供交叉验证，排除谎言指认真凶与作案铁证。</div>
+        <button class="btn-play" data-open-game="detective_case">进入侦探档案室</button>
+      </div>
+
+      <div class="game-card logic-accent">
+        <div class="game-card-top">
+          <div>
+            <div class="game-tag">C · MATH & LOGIC LAB</div>
+            <div class="game-name">🔐 密码与高阶逻辑实验室</div>
+          </div>
+          <span id="statLogicLab" class="game-reward">首通 +150</span>
+        </div>
+        <div id="descLogicLab" class="game-desc">内置三大高纯度思考挑战：Mastermind 密码破译、Hashi 桥梁拓扑、KenKen 算术约束数独。</div>
+        <button class="btn-play" data-open-game="logic_lab">进入逻辑实验室</button>
+      </div>
 
       <div class="game-card featured">
         <div class="game-card-top">
           <div>
-            <div class="game-tag">CRASH + ARCADE</div>
+            <div class="game-tag">CRASH + SIPHON WELL</div>
             <div class="game-name">🌊 PinHunt 深海潜艇</div>
           </div>
           <span class="game-reward">抽水井分红</span>
@@ -52,28 +76,125 @@
         <button class="btn-play" data-open-game="pinhunt">开始玩 PinHunt</button>
       </div>
 
-      <div class="game-card">
-        <div class="game-card-top">
-          <div>
-            <div class="game-tag">CIPHER / LOGIC</div>
-            <div class="game-name">💡 破解锁阵 (Lights Out)</div>
-          </div>
-          <span id="statLightsOut" class="game-reward">首通 +120</span>
+      <div class="mini-grid-2">
+        <div class="game-card compact">
+          <div class="game-tag">LIGHT MATRIX</div>
+          <div class="game-name-sm">💡 破解锁阵</div>
+          <span id="statLightsOut" class="game-reward">首通 +150</span>
+          <button class="btn-play-sm" data-open-game="lights_out">挑战</button>
         </div>
-        <div id="descLights" class="game-desc">点击灯格翻转十字相邻节点，在限定步数内把全盘红灯点亮为绿灯。</div>
-        <button class="btn-play" data-open-game="lights_out">开始破解锁阵</button>
+        <div class="game-card compact">
+          <div class="game-tag">TOPOLOGY</div>
+          <div class="game-name-sm">🧩 星桥管线</div>
+          <span id="statPipeBridge" class="game-reward">首通 +150</span>
+          <button class="btn-play-sm" data-open-game="pipe_bridge">挑战</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 板块 B：侦探档案 · 现场推理 -->
+    <section id="viewDetective" class="game-view hidden">
+      <div class="puzzle-panel">
+        <div class="puzzle-head">
+          <div>
+            <div id="detCaseTitle" class="puzzle-title">🕵️ 档案 #1</div>
+            <div id="detCaseSub" class="muted-sm">交叉比对时间线与证词，锁定三项真相</div>
+          </div>
+          <div class="puzzle-meta">
+            <button id="detPrevBtn" class="btn-mini">◀</button>
+            <span id="detIndexBadge" class="badge">1 / 4</span>
+            <button id="detNextBtn" class="btn-mini">▶</button>
+          </div>
+        </div>
+
+        <div id="detBrief" class="dossier-box"></div>
+
+        <div class="dossier-section-lbl">📋 现场时间线与物证 (Timeline & Clues)</div>
+        <ul id="detCluesList" class="clue-list"></ul>
+
+        <div class="dossier-section-lbl">🗣️ 嫌疑人口供记录 (Statements)</div>
+        <div id="detStatementsList" class="statement-list"></div>
+
+        <div class="dossier-section-lbl">⚖️ 独立结案指认 (Deduction)</div>
+        <div class="deduce-grid">
+          <div class="field">
+            <label for="selSuspect">真凶嫌疑人</label>
+            <select id="selSuspect"></select>
+          </div>
+          <div class="field">
+            <label for="selTime">真实作案时间</label>
+            <select id="selTime"></select>
+          </div>
+          <div class="field">
+            <label for="selEvidence">决定性铁证</label>
+            <select id="selEvidence"></select>
+          </div>
+        </div>
+
+        <button id="detSubmitBtn" class="btn-primary">提交结案报告 (+200)</button>
+        <div id="detMsg" class="puzzle-msg"></div>
+      </div>
+    </section>
+
+    <!-- 板块 C：密码与高阶逻辑实验室 -->
+    <section id="viewLogicLab" class="game-view hidden">
+      <div class="sub-tabs">
+        <button class="sub-tab active" data-lab-tab="mastermind">🔐 Mastermind 密码</button>
+        <button class="sub-tab" data-lab-tab="hashi">🌉 Hashi 桥梁</button>
+        <button class="sub-tab" data-lab-tab="kenken">🔢 KenKen 算术谜</button>
       </div>
 
-      <div class="game-card">
-        <div class="game-card-top">
+      <!-- C1: Mastermind 密码破译 -->
+      <div id="labMastermind" class="puzzle-panel">
+        <div class="puzzle-head">
           <div>
-            <div class="game-tag">BUILD / ROUTE</div>
-            <div class="game-name">🧩 星桥管线 (Pipe Bridge)</div>
+            <div class="puzzle-title">🔐 Mastermind · <span id="mmLevelTxt">第 1 关</span></div>
+            <div class="muted-sm">🟢 符文与位置全对 · 🟡 符文存在但位置错</div>
           </div>
-          <span id="statPipeBridge" class="game-reward">首通 +120</span>
+          <button id="mmResetBtn" class="btn-mini">重开</button>
         </div>
-        <div id="descPipe" class="game-desc">旋转海底输能管道，把左上起点能量贯通到右下核心，搭建完整星桥过关。</div>
-        <button class="btn-play" data-open-game="pipe_bridge">开始搭建星桥</button>
+
+        <div id="mmHistory" class="mm-history"></div>
+
+        <div class="mm-current">
+          <div id="mmSlots" class="mm-slots"></div>
+          <div class="mm-actions">
+            <button id="mmClearBtn" class="btn-mini">清空</button>
+            <button id="mmCheckBtn" class="btn-chip">验证密码</button>
+          </div>
+        </div>
+
+        <div id="mmPalette" class="mm-palette"></div>
+        <div id="mmMsg" class="puzzle-msg"></div>
+      </div>
+
+      <!-- C2: Hashi 桥梁网络连接 -->
+      <div id="labHashi" class="puzzle-panel hidden">
+        <div class="puzzle-head">
+          <div>
+            <div class="puzzle-title">🌉 Hashi 桥梁 · <span id="haLevelTxt">第 1 关</span></div>
+            <div class="muted-sm">点选两座同行/同列岛屿建桥（0→1→2桥），数字须匹配且全图连通</div>
+          </div>
+          <button id="haResetBtn" class="btn-mini">重置</button>
+        </div>
+        <div class="hashi-wrap">
+          <svg id="haSvg" viewBox="0 0 300 300" class="hashi-svg"></svg>
+          <div id="haNodes" class="hashi-nodes"></div>
+        </div>
+        <div id="haMsg" class="puzzle-msg"></div>
+      </div>
+
+      <!-- C3: KenKen 4x4 算术约束数独 -->
+      <div id="labKenken" class="puzzle-panel hidden">
+        <div class="puzzle-head">
+          <div>
+            <div class="puzzle-title">🔢 KenKen 算术谜 · <span id="kkLevelTxt">第 1 关</span></div>
+            <div class="muted-sm">每行每列 1~4 不重复，且色块内数字按运算等于目标值</div>
+          </div>
+          <button id="kkResetBtn" class="btn-mini">重置</button>
+        </div>
+        <div id="kkGrid" class="kk-grid"></div>
+        <div id="kkMsg" class="puzzle-msg"></div>
       </div>
     </section>
 
@@ -163,13 +284,13 @@
       </section>
     </section>
 
-    <!-- 游戏 2：破解锁阵 (Lights Out) -->
+    <!-- 破解锁阵 (Lights Out) -->
     <section id="viewLightsOut" class="game-view hidden">
       <div class="puzzle-panel">
         <div class="puzzle-head">
           <div>
             <div class="puzzle-title">💡 破解锁阵 · <span id="loLevelTxt">第 1 关</span></div>
-            <div id="loSubTxt" class="muted-sm">将全部格子点亮为绿色即可过关</div>
+            <div class="muted-sm">将全部格子点亮为绿色即可过关</div>
           </div>
           <div class="puzzle-meta">
             <span id="loMovesTxt" class="badge">步数: 0/12</span>
@@ -181,13 +302,13 @@
       </div>
     </section>
 
-    <!-- 游戏 3：星桥管线 (Pipe Bridge) -->
+    <!-- 星桥管线 (Pipe Bridge) -->
     <section id="viewPipeBridge" class="game-view hidden">
       <div class="puzzle-panel">
         <div class="puzzle-head">
           <div>
             <div class="puzzle-title">🧩 星桥管线 · <span id="pbLevelTxt">第 1 关</span></div>
-            <div id="pbSubTxt" class="muted-sm">点击旋转管段，接通左上 [起] 到右下 [终]</div>
+            <div class="muted-sm">点击旋转管段，接通左上 [起] 到右下 [终]</div>
           </div>
           <div class="puzzle-meta">
             <span id="pbMovesTxt" class="badge">旋转: 0</span>

@@ -3,6 +3,15 @@ const CRASH_DISPLAY_MS = 3000;
 const GROWTH_RATE = 0.08;
 const WELL_SIPHON_RATE = 0.05;
 
+const ALLOWED_PUZZLES = new Set([
+  "lights_out",
+  "pipe_bridge",
+  "detective_case",
+  "mastermind",
+  "hashi_bridges",
+  "kenken_4x4"
+]);
+
 const SHOP_ITEMS = {
   shield_3: {
     sku: "shield_3",
@@ -378,10 +387,10 @@ async function handleTelegramWebhook(request, env) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         chat_id: chatId,
-        text: "🕹️ Welcome to PinHunt Arcade Hub!\nPick a game inside the hub: PinHunt Submarine, Lights Out Cipher, or Pipe Bridge:",
+        text: "🕹️ Welcome to PinHunt Intelligence & Arcade Hub!\nExplore Detective Case Files, Mastermind Cipher, Hashi Bridges, KenKen Logic & Abyssal Submarine:",
         reply_markup: {
           inline_keyboard: [[
-            { text: "🕹️ Open PinHunt Hub", web_app: { url: "https://pinhunt.zhangbanzhuan.workers.dev" } }
+            { text: "🕵️ Open PinHunt Hub", web_app: { url: "https://pinhunt.zhangbanzhuan.workers.dev" } }
           ]]
         }
       })
@@ -469,23 +478,22 @@ export default {
         });
       }
 
-      // 智力小游戏通关领奖接口
       if (url.pathname === "/api/puzzle/claim" && request.method === "POST") {
         const body = await request.json();
         const gameKey = String(body.gameKey || "");
-        const levelNum = Math.max(1, Math.min(200, Number(body.levelNum || 1)));
+        const levelNum = Math.max(1, Math.min(500, Number(body.levelNum || 1)));
         const moves = Math.max(1, Math.min(999, Number(body.moves || 1)));
 
-        if (!["lights_out", "pipe_bridge"].includes(gameKey)) {
-          return jsonResponse({ error: "无效智力游戏" }, 400);
+        if (!ALLOWED_PUZZLES.has(gameKey)) {
+          return jsonResponse({ error: "无效智力关卡" }, 400);
         }
 
         const prev = await db.prepare(
           "SELECT * FROM puzzle_records WHERE tg_id = ? AND game_key = ? AND level_num = ?"
         ).bind(user.tg_id, gameKey, levelNum).first();
 
-        // 首次通关奖励 120 筹码，重复挑战通关奖励 30 筹码
-        const reward = prev ? 30 : 120;
+        const baseFirstReward = gameKey === "detective_case" ? 200 : 150;
+        const reward = prev ? 35 : baseFirstReward;
         const bestMoves = prev && prev.best_moves > 0 ? Math.min(prev.best_moves, moves) : moves;
 
         await db.batch([

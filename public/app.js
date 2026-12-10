@@ -15,13 +15,7 @@ const I18N = {
     checkin: "签到 +500",
     balance: "可用筹码",
     shield: "护盾 / 好友",
-    hubTitle: "选择想玩的游戏",
-    playPinhunt: "开始玩 PinHunt",
-    playLights: "开始破解锁阵",
-    playPipe: "开始搭建星桥",
-    descPinhunt: "上下滑动控艇躲水雷、捞宝箱叠倍率，抽水井满井 ≥2.0x 瓜分 70% 大奖池。",
-    descLights: "点击灯格翻转十字相邻节点，在限定步数内把全盘红灯点亮为绿灯。",
-    descPipe: "旋转海底输能管道，把左上起点能量贯通到右下核心，搭建完整星桥过关。",
+    hubTitle: "侦探推理 · 高阶逻辑 · 深海博弈",
     wellTitle: "🌊 深海热泉井 (Siphon Well)",
     accumulating: "蓄水期",
     boiling: "🔥 沸腾预警",
@@ -59,13 +53,7 @@ const I18N = {
     checkin: "Check-in",
     balance: "Balance",
     shield: "Shields / Refs",
-    hubTitle: "Choose a Game from Hub",
-    playPinhunt: "Play PinHunt",
-    playLights: "Play Lights Out",
-    playPipe: "Play Pipe Bridge",
-    descPinhunt: "Drag vertically to dodge mines & grab chests; full Siphon Well splits 70% at ≥2.0x.",
-    descLights: "Tap tiles to toggle cross neighbors and turn all red cells green within move limit.",
-    descPipe: "Rotate pipe segments to connect top-left Start to bottom-right Core.",
+    hubTitle: "Detective · Math & Logic · Abyssal Crash",
     wellTitle: "🌊 Abyssal Siphon Well",
     accumulating: "Accumulating",
     boiling: "🔥 Boiling",
@@ -100,7 +88,7 @@ const I18N = {
 };
 
 let lang = "zh";
-let currentView = "hub"; // 'hub' | 'pinhunt' | 'lights_out' | 'pipe_bridge'
+let currentView = "hub";
 let soundEnabled = true;
 let audioCtx = null;
 let clockOffsetMs = 0;
@@ -192,19 +180,17 @@ function setToast(msg) {
 function switchView(viewName) {
   currentView = viewName;
   el("viewHub").classList.toggle("hidden", viewName !== "hub");
+  el("viewDetective").classList.toggle("hidden", viewName !== "detective_case");
+  el("viewLogicLab").classList.toggle("hidden", viewName !== "logic_lab");
   el("viewPinhunt").classList.toggle("hidden", viewName !== "pinhunt");
   el("viewLightsOut").classList.toggle("hidden", viewName !== "lights_out");
   el("viewPipeBridge").classList.toggle("hidden", viewName !== "pipe_bridge");
 
-  if (viewName === "pinhunt" && !phaserGameInstance) {
-    mountPhaserGame();
-  }
-  if (viewName === "lights_out") {
-    initLightsOutLevel(loLevel);
-  }
-  if (viewName === "pipe_bridge") {
-    initPipeBridgeLevel(pbLevel);
-  }
+  if (viewName === "detective_case") renderDetectiveCase(detCaseIdx);
+  if (viewName === "logic_lab") switchLabTab(currentLabTab);
+  if (viewName === "pinhunt" && !phaserGameInstance) mountPhaserGame();
+  if (viewName === "lights_out") initLightsOutLevel(loLevel);
+  if (viewName === "pipe_bridge") initPipeBridgeLevel(pbLevel);
   playTone("tap");
   haptic("impact", "light");
 }
@@ -219,12 +205,6 @@ function applyStaticLang() {
   el("lblBalance").textContent = d.balance;
   el("lblShield").textContent = d.shield;
   el("lblHubTitle").textContent = d.hubTitle;
-  el("descPinhunt").textContent = d.descPinhunt;
-  el("descLights").textContent = d.descLights;
-  el("descPipe").textContent = d.descPipe;
-  document.querySelector('[data-open-game="pinhunt"]').textContent = d.playPinhunt;
-  document.querySelector('[data-open-game="lights_out"]').textContent = d.playLights;
-  document.querySelector('[data-open-game="pipe_bridge"]').textContent = d.playPipe;
   el("wellTitle").textContent = d.wellTitle;
   el("wellHint").textContent = d.wellHint;
   el("lblBetAmount").textContent = d.betAmount;
@@ -236,6 +216,533 @@ function applyStaticLang() {
   el("skuVipTitle").textContent = d.skuVip;
   el("lblMyBets").textContent = d.myBets;
 }
+
+/* ================= 板块 B：侦探档案 · 现场推理 (4 个完整独立案件) ================= */
+const DETECTIVE_CASES = [
+  {
+    id: 1,
+    title: "档案 #01 · 深海科研站核心密钥失窃案",
+    brief: "22:30 科研站主控室断电 4 分钟，存储在钛合金保险柜中的冷核密钥失窃。现场未发现强行破门痕迹，门禁仅在断电前 2 分钟被内部工卡刷开过一次。",
+    clues: [
+      "【门禁日志】22:28 主控室门禁被刷开，系统记录当时刷卡人佩戴了抗静电手套（指纹膜失效），但门口湿度传感器测到海水盐分骤升。",
+      "【监控盲区】22:15~22:35 东侧潜水减压舱处于封闭状态，仅有刚结束海底维修的潜水员能从减压舱直通主控室走廊。",
+      "【现场物证】保险柜密码盘 UV 荧光扫描显示，按键 2、5、8、0 上留有微弱的深海荧光藻粉末（仅存在于 300 米外热泉采样区）。"
+    ],
+    statements: [
+      { who: "陈博士（首席研究员）", text: "22:00 起我一直在 3 楼数据分析室整理热泉样本，22:30 停电时我的电脑还因为没保存数据蓝屏了。" },
+      { who: "林工（潜航器机械师）", text: "我 21:50 就从热泉区返航进减压舱了，22:20 出来后直接回宿舍睡觉，没去过主控室。" },
+      { who: "周秘书（后勤主管）", text: "22:25 我端咖啡路过主控室门口，看见陈博士正急匆匆往 3 楼楼梯跑，当时他手里没拿任何东西。" },
+      { who: "赵警卫（夜间巡逻员）", text: "22:20 我在 1 楼宿舍区查房时，林工的房门反锁着，敲门没人应，直到 22:33 停电恢复后他才气喘吁吁回来。" }
+    ],
+    suspects: ["陈博士（首席研究员）", "林工（潜航器机械师）", "周秘书（后勤主管）", "赵警卫（夜间巡逻员）"],
+    times: ["22:15 减压舱开启时", "22:28 门禁刷卡瞬间", "22:32 停电恢复前夕", "22:40 巡逻交接班时"],
+    evidences: ["3楼电脑蓝屏日志", "门口海水盐分与荧光藻粉末", "后勤咖啡杯指纹", "宿舍反锁门栓"],
+    ans: { suspect: 1, time: 1, evidence: 1 }
+  },
+  {
+    id: 2,
+    title: "档案 #02 · 午夜伯爵古堡红酒毒杀谜局",
+    brief: "23:10 富商维克多在书房饮下陈年红酒后中毒身亡。法医确认毒药为遇热迅速挥发、仅在冰镇液体中生效的“寒霜碱”，且从入口到发作固定需要 15 分钟。",
+    clues: [
+      "【尸检与酒杯】维克多 23:10 毒发倒地；书房壁炉 22:30 起一直烧着旺火，室温高达 28℃，普通未加冰红酒 5 分钟内就会升温使毒素失效。",
+      "【冰桶记录】22:50 管家刚从地下酒窖取出一桶特制黑冰块送入书房，此后直到 23:10 只有三人进出过书房。",
+      "【通讯账单】22:45 书房座机曾拨出一通 1 分钟的加密外线电话，通话结束后座机听筒被倒扣在底座上。"
+    ],
+    statements: [
+      { who: "艾琳（私人律师）", text: "22:48 我进书房让维克多签遗嘱补充协议，他当时只喝了一口加冰红酒，22:52 我离开时他还好好的。" },
+      { who: "马库斯（商业合伙人）", text: "22:55 我去找他核对账目，他正在接电话没理我，桌上酒杯是空的，我待了 2 分钟就走了。" },
+      { who: "管家老亨利", text: "22:50 我送完冰块顺便帮老爷倒满了一杯加冰红酒，23:02 我再次路过门缝时，看见老爷刚举杯把酒喝光。" },
+      { who: "索菲亚（侄女）", text: "23:05 我端着热红茶敲门，老爷说胃不舒服让我把茶放门口，我根本没进过书房。" }
+    ],
+    suspects: ["艾琳（私人律师）", "马库斯（商业合伙人）", "管家老亨利", "索菲亚（侄女）"],
+    times: ["22:48 签署遗嘱时", "22:50 送冰倒酒时", "22:55 核对账目时", "23:05 送热红茶时"],
+    evidences: ["壁炉高温与寒霜碱低温特性", "22:45 座机通话记录", "门口的热红茶杯", "遗嘱补充协议签名"],
+    ans: { suspect: 2, time: 1, evidence: 0 }
+  },
+  {
+    id: 3,
+    title: "档案 #03 · 跨国拍卖行名画调包事件",
+    brief: "01:00 闭馆巡检发现展厅中央的《星夜手稿》被替换成了高仿赝品。展柜玻璃完好，但展柜底部的重量感应器在 00:42 曾出现过 0.8 秒的归零波动。",
+    clues: [
+      "【重量传感器】真迹画框重 4.20 kg，赝品重 4.18 kg；00:42 传感器归零后恢复为 4.18 kg，说明调包就发生在 00:42。",
+      "【消防通道】00:40 展厅西侧消防门报警器被人为用磁铁短路，但磁铁上残留了一根蓝色羊绒纤维。",
+      "【电梯刷卡】00:35~00:50 之间，只有保安队长和修复师的卡刷开过通往展厅的专用电梯。"
+    ],
+    statements: [
+      { who: "陆修复师（文物专家）", text: "00:36 我坐电梯去展厅取回遗落的放大镜，00:39 就坐同一部电梯下楼了，我穿的是白色防尘实验服。" },
+      { who: "王队长（安保主管）", text: "00:41 我坐电梯上来巡逻，看到西侧消防门虚掩着，过去检查时发现一切正常，00:46 离开。" },
+      { who: "苏小姐（拍卖行策展人）", text: "我 00:10 就下班回家了，不过晚上布展时我确实穿了一件蓝色羊绒大衣，00:20 挂在 1 楼衣帽间。" },
+      { who: "小李（夜班监控员）", text: "00:40 监控画面突然雪花屏 3 分钟，我以为是线路老化，重启后已经 00:44 了。" }
+    ],
+    suspects: ["陆修复师（文物专家）", "王队长（安保主管）", "苏小姐（拍卖行策展人）", "小李（夜班监控员）"],
+    times: ["00:20 衣帽间挂大衣时", "00:36 取放大镜时", "00:42 传感器归零瞬间", "00:44 监控重启后"],
+    evidences: ["白色实验服袖口", "4.18kg 重量差与 00:42 电梯记录", "1楼衣帽间大衣", "监控室重启日志"],
+    ans: { suspect: 1, time: 2, evidence: 1 }
+  },
+  {
+    id: 4,
+    title: "档案 #04 · 极地科考船无线电静默之谜",
+    brief: "03:20 破冰船“极光号”主发报机被人拆走核心晶振，导致求救信号中断。船长室日志显示 03:00 暴风雪封锁了甲板，全船仅剩内部通道可通行。",
+    clues: [
+      "【发报机拆解】晶振是用专业六角微雕起子无损卸下的，普通船员工具箱里没有这种精密工具。",
+      "【走廊地毯】03:15 发报室门口地毯上印有半枚沾着机油的 42 码防滑靴印。",
+      "【能耗峰值】03:12 船尾轮机舱的辅助熔炉曾短时启动，将一块金属零件彻底熔毁。"
+    ],
+    statements: [
+      { who: "老周（轮机长）", text: "我穿 44 码大号工装靴，03:00 以后我一直在轮机舱值班，03:12 启动熔炉是为了防止管道上冻。" },
+      { who: "孙报务员（通信官）", text: "03:05 我去餐厅泡面，03:20 回来发报机就坏了；我穿 42 码鞋，但精密起子一直锁在抽屉里。" },
+      { who: "韩工程师（气象设备专家）", text: "我自带精密工具箱修气象仪，但我穿 40 码鞋，03:10 我去轮机舱借过电焊机，看见老周正在往熔炉里扔东西。" },
+      { who: "大副（航行值班官）", text: "03:00~03:30 我都在驾驶台掌舵，大副和轮机长的鞋码登记表我最清楚：孙报务员 42 码，老周 44 码。" }
+    ],
+    suspects: ["老周（轮机长）", "孙报务员（通信官）", "韩工程师（气象设备专家）", "大副（航行值班官）"],
+    times: ["03:05 离开去泡面时", "03:12 熔炉启动前夕", "03:20 发现故障时", "03:30 交接班时"],
+    evidences: ["42码机油靴印与03:12熔炉销毁记录", "44码工装靴", "气象仪维修单", "驾驶台航行日志"],
+    ans: { suspect: 1, time: 1, evidence: 0 }
+  }
+];
+
+let detCaseIdx = 0;
+
+function renderDetectiveCase(idx) {
+  detCaseIdx = (idx + DETECTIVE_CASES.length) % DETECTIVE_CASES.length;
+  const c = DETECTIVE_CASES[detCaseIdx];
+  el("detCaseTitle").textContent = c.title;
+  el("detIndexBadge").textContent = `${detCaseIdx + 1} / ${DETECTIVE_CASES.length}`;
+  el("detBrief").textContent = c.brief;
+  el("detCluesList").innerHTML = c.clues.map((item) => `<li>${item}</li>`).join("");
+  el("detStatementsList").innerHTML = c.statements.map((st) => (
+    `<div class="statement-item"><b>${st.who}：</b>${st.text}</div>`
+  )).join("");
+
+  el("selSuspect").innerHTML = c.suspects.map((s, i) => `<option value="${i}">${s}</option>`).join("");
+  el("selTime").innerHTML = c.times.map((tm, i) => `<option value="${i}">${tm}</option>`).join("");
+  el("selEvidence").innerHTML = c.evidences.map((ev, i) => `<option value="${i}">${ev}</option>`).join("");
+  el("detMsg").textContent = "";
+}
+
+el("detPrevBtn").addEventListener("click", () => renderDetectiveCase(detCaseIdx - 1));
+el("detNextBtn").addEventListener("click", () => renderDetectiveCase(detCaseIdx + 1));
+
+el("detSubmitBtn").addEventListener("click", async () => {
+  const c = DETECTIVE_CASES[detCaseIdx];
+  const s = Number(el("selSuspect").value);
+  const tm = Number(el("selTime").value);
+  const ev = Number(el("selEvidence").value);
+
+  if (s === c.ans.suspect && tm === c.ans.time && ev === c.ans.evidence) {
+    playTone("win");
+    haptic("notify", "success");
+    const res = await claimPuzzleReward("detective_case", c.id, 1);
+    const reward = res?.reward || 200;
+    el("detMsg").textContent = `🎉 推理完全正确！成功结案并获得 +${reward} 筹码！`;
+    setTimeout(() => renderDetectiveCase(detCaseIdx + 1), 1200);
+  } else {
+    playTone("mine");
+    haptic("notify", "error");
+    const hits = Number(s === c.ans.suspect) + Number(tm === c.ans.time) + Number(ev === c.ans.evidence);
+    el("detMsg").textContent = `❌ 证据链存在漏洞（三项中仅命中 ${hits} 项），请重新交叉核对时间线与物证！`;
+  }
+});
+
+/* ================= 板块 C：密码与高阶逻辑实验室 ================= */
+let currentLabTab = "mastermind";
+
+function switchLabTab(tab) {
+  currentLabTab = tab;
+  document.querySelectorAll("[data-lab-tab]").forEach((b) => {
+    b.classList.toggle("active", b.getAttribute("data-lab-tab") === tab);
+  });
+  el("labMastermind").classList.toggle("hidden", tab !== "mastermind");
+  el("labHashi").classList.toggle("hidden", tab !== "hashi");
+  el("labKenken").classList.toggle("hidden", tab !== "kenken");
+
+  if (tab === "mastermind") initMastermind(mmLevel);
+  if (tab === "hashi") initHashiLevel(haLevel);
+  if (tab === "kenken") initKenkenLevel(kkLevel);
+}
+
+document.querySelectorAll("[data-lab-tab]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    playTone("tap");
+    switchLabTab(btn.getAttribute("data-lab-tab"));
+  });
+});
+
+/* --- C1: Mastermind 密码破译 --- */
+const MM_SYMBOLS = ["🔴", "🔵", "🟢", "🟡", "🟣", "🟠"];
+let mmLevel = 1;
+let mmSecret = [];
+let mmCurrent = [];
+let mmRows = [];
+
+function seededRand(seed) {
+  let x = Math.sin(seed * 9301 + 49297) * 233280;
+  return x - Math.floor(x);
+}
+
+function initMastermind(lvl) {
+  mmLevel = Math.max(1, lvl);
+  mmSecret = Array.from({ length: 4 }, (_, i) => Math.floor(seededRand(mmLevel * 31 + i * 17) * MM_SYMBOLS.length));
+  mmCurrent = [];
+  mmRows = [];
+  el("mmMsg").textContent = "";
+  renderMastermind();
+}
+
+function evaluateMastermind(secret, guess) {
+  let exact = 0;
+  const sCounts = Array(MM_SYMBOLS.length).fill(0);
+  const gCounts = Array(MM_SYMBOLS.length).fill(0);
+  for (let i = 0; i < 4; i++) {
+    if (secret[i] === guess[i]) {
+      exact++;
+    } else {
+      sCounts[secret[i]]++;
+      gCounts[guess[i]]++;
+    }
+  }
+  let partial = 0;
+  for (let c = 0; c < MM_SYMBOLS.length; c++) {
+    partial += Math.min(sCounts[c], gCounts[c]);
+  }
+  return { exact, partial };
+}
+
+function renderMastermind() {
+  el("mmLevelTxt").textContent = `第 ${mmLevel} 关 (${mmRows.length}/7 次)`;
+  el("mmHistory").innerHTML = mmRows.map((row, idx) => (
+    `<div class="mm-row"><span>#${idx + 1} ${row.guess.map((g) => MM_SYMBOLS[g]).join(" ")}</span><span>🟢×${row.exact} &nbsp;🟡×${row.partial}</span></div>`
+  )).join("");
+
+  el("mmSlots").innerHTML = [0, 1, 2, 3].map((idx) => (
+    `<div class="mm-slot">${mmCurrent[idx] !== undefined ? MM_SYMBOLS[mmCurrent[idx]] : "?"}</div>`
+  )).join("");
+
+  el("mmPalette").innerHTML = MM_SYMBOLS.map((sym, idx) => (
+    `<button class="mm-key" data-mm-sym="${idx}">${sym}</button>`
+  )).join("");
+
+  document.querySelectorAll("[data-mm-sym]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (mmCurrent.length < 4) {
+        mmCurrent.push(Number(btn.getAttribute("data-mm-sym")));
+        playTone("tap");
+        renderMastermind();
+      }
+    });
+  });
+}
+
+el("mmClearBtn").addEventListener("click", () => {
+  mmCurrent = [];
+  renderMastermind();
+});
+
+el("mmResetBtn").addEventListener("click", () => initMastermind(mmLevel));
+
+el("mmCheckBtn").addEventListener("click", async () => {
+  if (mmCurrent.length < 4) return;
+  const res = evaluateMastermind(mmSecret, mmCurrent);
+  mmRows.push({ guess: [...mmCurrent], ...res });
+  mmCurrent = [];
+  renderMastermind();
+
+  if (res.exact === 4) {
+    playTone("win");
+    haptic("notify", "success");
+    const claim = await claimPuzzleReward("mastermind", mmLevel, mmRows.length);
+    el("mmMsg").textContent = t().puzzleWin(mmLevel, claim?.reward || 150);
+    setTimeout(() => initMastermind(mmLevel + 1), 1000);
+  } else if (mmRows.length >= 7) {
+    playTone("mine");
+    el("mmMsg").textContent = `密码破译失败（正解：${mmSecret.map((i) => MM_SYMBOLS[i]).join("")}），已重置！`;
+    setTimeout(() => initMastermind(mmLevel), 1200);
+  } else {
+    playTone("tap");
+  }
+});
+
+/* --- C2: Hashi 桥梁网络拓扑 --- */
+const HASHI_LEVELS = [
+  {
+    nodes: [
+      { id: 0, r: 0, c: 0, req: 2 },
+      { id: 1, r: 0, c: 2, req: 4 },
+      { id: 2, r: 0, c: 4, req: 2 },
+      { id: 3, r: 2, c: 0, req: 3 },
+      { id: 4, r: 2, c: 2, req: 4 },
+      { id: 5, r: 2, c: 4, req: 3 },
+      { id: 6, r: 4, c: 2, req: 2 }
+    ]
+  },
+  {
+    nodes: [
+      { id: 0, r: 0, c: 1, req: 3 },
+      { id: 1, r: 0, c: 3, req: 2 },
+      { id: 2, r: 2, c: 1, req: 4 },
+      { id: 3, r: 2, c: 3, req: 4 },
+      { id: 4, r: 4, c: 1, req: 2 },
+      { id: 5, r: 4, c: 3, req: 3 }
+    ]
+  },
+  {
+    nodes: [
+      { id: 0, r: 0, c: 0, req: 3 },
+      { id: 1, r: 0, c: 3, req: 3 },
+      { id: 2, r: 1, c: 2, req: 2 },
+      { id: 3, r: 3, c: 0, req: 3 },
+      { id: 4, r: 3, c: 2, req: 3 },
+      { id: 5, r: 3, c: 3, req: 2 }
+    ]
+  }
+];
+
+let haLevel = 1;
+let haSelected = null;
+let haBridges = {}; // "minId-maxId": 1 | 2
+let haMoves = 0;
+
+function getHashiData() {
+  return HASHI_LEVELS[(haLevel - 1) % HASHI_LEVELS.length];
+}
+
+function initHashiLevel(lvl) {
+  haLevel = Math.max(1, lvl);
+  haSelected = null;
+  haBridges = {};
+  haMoves = 0;
+  el("haMsg").textContent = "";
+  renderHashi();
+}
+
+function canConnectHashi(n1, n2, nodes) {
+  if (n1.id === n2.id) return false;
+  if (n1.r !== n2.r && n1.c !== n2.c) return false;
+  // 检查中间是否被其他岛屿阻挡
+  for (const other of nodes) {
+    if (other.id === n1.id || other.id === n2.id) continue;
+    if (n1.r === n2.r && other.r === n1.r) {
+      if (other.c > Math.min(n1.c, n2.c) && other.c < Math.max(n1.c, n2.c)) return false;
+    }
+    if (n1.c === n2.c && other.c === n1.c) {
+      if (other.r > Math.min(n1.r, n2.r) && other.r < Math.max(n1.r, n2.r)) return false;
+    }
+  }
+  return true;
+}
+
+function nodeCoord(rc) {
+  return 34 + rc * 58;
+}
+
+function renderHashi() {
+  const { nodes } = getHashiData();
+  el("haLevelTxt").textContent = `第 ${haLevel} 关`;
+
+  // 计算每座岛屿当前连接的桥梁总数
+  const deg = {};
+  nodes.forEach((n) => (deg[n.id] = 0));
+  let svgLines = "";
+
+  for (const [key, cnt] of Object.entries(haBridges)) {
+    if (!cnt) continue;
+    const [aId, bId] = key.split("-").map(Number);
+    deg[aId] += cnt;
+    deg[bId] += cnt;
+    const a = nodes[aId];
+    const b = nodes[bId];
+    const x1 = nodeCoord(a.c);
+    const y1 = nodeCoord(a.r);
+    const x2 = nodeCoord(b.c);
+    const y2 = nodeCoord(b.r);
+
+    if (cnt === 1) {
+      svgLines += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#22D3EE" stroke-width="4" />`;
+    } else {
+      const dx = a.r === b.r ? 0 : 4;
+      const dy = a.r === b.r ? 4 : 0;
+      svgLines += `<line x1="${x1 - dx}" y1="${y1 - dy}" x2="${x2 - dx}" y2="${y2 - dy}" stroke="#34D399" stroke-width="3" />`;
+      svgLines += `<line x1="${x1 + dx}" y1="${y1 + dy}" x2="${x2 + dx}" y2="${y2 + dy}" stroke="#34D399" stroke-width="3" />`;
+    }
+  }
+
+  el("haSvg").innerHTML = svgLines;
+  el("haNodes").innerHTML = nodes.map((n) => {
+    const leftPct = (nodeCoord(n.c) / 300) * 100;
+    const topPct = (nodeCoord(n.r) / 300) * 100;
+    const cls = [
+      "ha-node",
+      haSelected === n.id ? "selected" : "",
+      deg[n.id] === n.req ? "done" : ""
+    ].filter(Boolean).join(" ");
+    return `<button class="${cls}" data-ha-id="${n.id}" style="left:${leftPct}%;top:${topPct}%">${n.req}</button>`;
+  }).join("");
+
+  document.querySelectorAll("[data-ha-id]").forEach((btn) => {
+    btn.addEventListener("click", () => handleHashiClick(Number(btn.getAttribute("data-ha-id"))));
+  });
+}
+
+async function handleHashiClick(id) {
+  const { nodes } = getHashiData();
+  if (haSelected === null) {
+    haSelected = id;
+    playTone("tap");
+    renderHashi();
+    return;
+  }
+  if (haSelected === id) {
+    haSelected = null;
+    renderHashi();
+    return;
+  }
+
+  const n1 = nodes[haSelected];
+  const n2 = nodes[id];
+  if (canConnectHashi(n1, n2, nodes)) {
+    const key = `${Math.min(n1.id, n2.id)}-${Math.max(n1.id, n2.id)}`;
+    haBridges[key] = ((haBridges[key] || 0) + 1) % 3;
+    haMoves += 1;
+    playTone("tap");
+  }
+  haSelected = null;
+  renderHashi();
+  await checkHashiWin();
+}
+
+async function checkHashiWin() {
+  const { nodes } = getHashiData();
+  const deg = {};
+  const adj = {};
+  nodes.forEach((n) => {
+    deg[n.id] = 0;
+    adj[n.id] = [];
+  });
+
+  for (const [key, cnt] of Object.entries(haBridges)) {
+    if (!cnt) continue;
+    const [a, b] = key.split("-").map(Number);
+    deg[a] += cnt;
+    deg[b] += cnt;
+    adj[a].push(b);
+    adj[b].push(a);
+  }
+
+  if (!nodes.every((n) => deg[n.id] === n.req)) return;
+
+  // 检查全图连通性
+  const visited = new Set([0]);
+  const q = [0];
+  while (q.length > 0) {
+    const cur = q.shift();
+    for (const nxt of adj[cur]) {
+      if (!visited.has(nxt)) {
+        visited.add(nxt);
+        q.push(nxt);
+      }
+    }
+  }
+
+  if (visited.size === nodes.length) {
+    playTone("win");
+    haptic("notify", "success");
+    const claim = await claimPuzzleReward("hashi_bridges", haLevel, haMoves);
+    el("haMsg").textContent = t().puzzleWin(haLevel, claim?.reward || 150);
+    setTimeout(() => initHashiLevel(haLevel + 1), 1000);
+  }
+}
+
+el("haResetBtn").addEventListener("click", () => initHashiLevel(haLevel));
+
+/* --- C3: KenKen 4x4 算术约束数独 --- */
+const KENKEN_LEVELS = [
+  {
+    cages: [
+      { cells: [0, 1], label: "3+", color: "#22D3EE", check: (v) => v[0] + v[1] === 3 },
+      { cells: [2, 6], label: "7+", color: "#F59E0B", check: (v) => v[2] + v[6] === 7 },
+      { cells: [3, 7], label: "2÷", color: "#34D399", check: (v) => v[3] / v[7] === 2 || v[7] / v[3] === 2 },
+      { cells: [4, 5], label: "1-", color: "#A78BFA", check: (v) => Math.abs(v[4] - v[5]) === 1 },
+      { cells: [8, 12], label: "6×", color: "#F472B6", check: (v) => v[8] * v[12] === 6 },
+      { cells: [9, 10], label: "5+", color: "#38BDF8", check: (v) => v[9] + v[10] === 5 },
+      { cells: [11, 15], label: "3-", color: "#FBBF24", check: (v) => Math.abs(v[11] - v[15]) === 3 },
+      { cells: [13, 14], label: "4×", color: "#4ADE80", check: (v) => v[13] * v[14] === 4 }
+    ]
+  },
+  {
+    cages: [
+      { cells: [0, 4], label: "4×", color: "#22D3EE", check: (v) => v[0] * v[4] === 4 },
+      { cells: [1, 2], label: "5+", color: "#F59E0B", check: (v) => v[1] + v[2] === 5 },
+      { cells: [3, 7], label: "1-", color: "#34D399", check: (v) => Math.abs(v[3] - v[7]) === 1 },
+      { cells: [5, 6], label: "2÷", color: "#A78BFA", check: (v) => v[5] / v[6] === 2 || v[6] / v[5] === 2 },
+      { cells: [8, 9], label: "7+", color: "#F472B6", check: (v) => v[8] + v[9] === 7 },
+      { cells: [10, 14], label: "3×", color: "#38BDF8", check: (v) => v[10] * v[14] === 3 },
+      { cells: [11, 15], label: "6+", color: "#FBBF24", check: (v) => v[11] + v[15] === 6 },
+      { cells: [12, 13], label: "1-", color: "#4ADE80", check: (v) => Math.abs(v[12] - v[13]) === 1 }
+    ]
+  }
+];
+
+let kkLevel = 1;
+let kkValues = Array(16).fill(0);
+let kkMoves = 0;
+
+function getKenkenData() {
+  return KENKEN_LEVELS[(kkLevel - 1) % KENKEN_LEVELS.length];
+}
+
+function initKenkenLevel(lvl) {
+  kkLevel = Math.max(1, lvl);
+  kkValues = Array(16).fill(0);
+  kkMoves = 0;
+  el("kkMsg").textContent = "";
+  renderKenken();
+}
+
+function renderKenken() {
+  const { cages } = getKenkenData();
+  el("kkLevelTxt").textContent = `第 ${kkLevel} 关`;
+  const cellMeta = {};
+  cages.forEach((cg) => {
+    cg.cells.forEach((cIdx, pos) => {
+      cellMeta[cIdx] = { color: cg.color, clue: pos === 0 ? cg.label : "" };
+    });
+  });
+
+  el("kkGrid").innerHTML = kkValues.map((val, idx) => {
+    const meta = cellMeta[idx] || { color: "#475569", clue: "" };
+    return `<button class="kk-cell" data-kk="${idx}" style="border-color:${meta.color}">${meta.clue ? `<span class="kk-clue">${meta.clue}</span>` : ""}${val || ""}</button>`;
+  }).join("");
+
+  document.querySelectorAll("[data-kk]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const idx = Number(btn.getAttribute("data-kk"));
+      kkValues[idx] = (kkValues[idx] + 1) % 5;
+      kkMoves += 1;
+      playTone("tap");
+      renderKenken();
+      await checkKenkenWin();
+    });
+  });
+}
+
+async function checkKenkenWin() {
+  if (kkValues.some((v) => v === 0)) return;
+  for (let i = 0; i < 4; i++) {
+    const rowSet = new Set([kkValues[i * 4], kkValues[i * 4 + 1], kkValues[i * 4 + 2], kkValues[i * 4 + 3]]);
+    const colSet = new Set([kkValues[i], kkValues[i + 4], kkValues[i + 8], kkValues[i + 12]]);
+    if (rowSet.size !== 4 || colSet.size !== 4) return;
+  }
+  const { cages } = getKenkenData();
+  if (!cages.every((cg) => cg.check(kkValues))) return;
+
+  playTone("win");
+  haptic("notify", "success");
+  const claim = await claimPuzzleReward("kenken_4x4", kkLevel, kkMoves);
+  el("kkMsg").textContent = t().puzzleWin(kkLevel, claim?.reward || 150);
+  setTimeout(() => initKenkenLevel(kkLevel + 1), 1000);
+}
+
+el("kkResetBtn").addEventListener("click", () => initKenkenLevel(kkLevel));
 
 /* ================= 游戏 1：Phaser 3 PinHunt 深海潜艇 ================= */
 const GAME_W = 460;
@@ -598,22 +1105,17 @@ function mountPhaserGame() {
   });
 }
 
-/* ================= 游戏 2：破解锁阵 (Lights Out 5x5) ================= */
+/* ================= 破解锁阵 (Lights Out 5x5) ================= */
 let loLevel = 1;
 let loBoard = [];
 let loMoves = 0;
 let loMaxMoves = 14;
 
-function seededRand(seed) {
-  let x = Math.sin(seed * 9301 + 49297) * 233280;
-  return x - Math.floor(x);
-}
-
 function initLightsOutLevel(lvl) {
   loLevel = Math.max(1, lvl);
   loMoves = 0;
   loMaxMoves = Math.max(8, 16 - Math.floor(loLevel / 3));
-  loBoard = Array.from({ length: 25 }, () => 1); // 1 = 绿灯(已点亮), 0 = 红灯(待点亮)
+  loBoard = Array.from({ length: 25 }, () => 1);
 
   const clicks = Math.min(8, 2 + loLevel);
   for (let k = 0; k < clicks; k++) {
@@ -653,8 +1155,7 @@ async function checkLightsOutWin() {
     playTone("win");
     haptic("notify", "success");
     const res = await claimPuzzleReward("lights_out", loLevel, loMoves);
-    const reward = res?.reward || 120;
-    el("loMsg").textContent = t().puzzleWin(loLevel, reward);
+    el("loMsg").textContent = t().puzzleWin(loLevel, res?.reward || 150);
     setTimeout(() => initLightsOutLevel(loLevel + 1), 900);
   } else if (loMoves >= loMaxMoves) {
     playTone("mine");
@@ -664,8 +1165,8 @@ async function checkLightsOutWin() {
 }
 
 function renderLightsOut() {
-  el("loLevelTxt").textContent = lang === "zh" ? `第 ${loLevel} 关` : `Lv.${loLevel}`;
-  el("loMovesTxt").textContent = lang === "zh" ? `步数: ${loMoves}/${loMaxMoves}` : `Moves: ${loMoves}/${loMaxMoves}`;
+  el("loLevelTxt").textContent = `第 ${loLevel} 关`;
+  el("loMovesTxt").textContent = `步数: ${loMoves}/${loMaxMoves}`;
   const grid = el("loGrid");
   grid.innerHTML = loBoard.map((on, idx) => (
     `<button class="lo-cell ${on ? "on" : ""}" data-lo="${idx}">${on ? "⚡" : "●"}</button>`
@@ -676,17 +1177,14 @@ function renderLightsOut() {
   });
 }
 
-/* ================= 游戏 3：星桥管线 (Pipe Bridge 5x5) ================= */
-// 管件类型：0=直管(水平/垂直), 1=弯管(90度角)
-// dir: 0..3 代表旋转步数
+/* ================= 星桥管线 (Pipe Bridge 5x5) ================= */
 let pbLevel = 1;
-let pbGridData = []; // { type, dir }
+let pbGridData = [];
 let pbMoves = 0;
 
 function initPipeBridgeLevel(lvl) {
   pbLevel = Math.max(1, lvl);
   pbMoves = 0;
-  // 构造一条从 (0,0) 到 (4,4) 的主通路，其余填充弯管/直管
   const pathSet = new Set([0, 1, 2, 7, 12, 17, 22, 23, 24]);
   pbGridData = Array.from({ length: 25 }, (_v, idx) => {
     const isPath = pathSet.has(idx);
@@ -696,64 +1194,22 @@ function initPipeBridgeLevel(lvl) {
     return { type, dir };
   });
 
-  // 保证关卡起始至少有几格需要旋转
-  pbGridData[0].dir = 1; // 初始未对齐水平
+  pbGridData[0].dir = 1;
   pbGridData[24].dir = 1;
   el("pbMsg").textContent = "";
   renderPipeBridge();
 }
 
 function getPipePorts(cell) {
-  // 返回开放方向集合：0=上, 1=右, 2=下, 3=左
   const base = cell.type === 0 ? [1, 3] : [0, 1];
   return new Set(base.map((d) => (d + cell.dir) % 4));
-}
-
-function isPipeSolved() {
-  // 检查从 (0,0) 能否通过连通管口到达 (4,4)
-  const visited = new Set([0]);
-  const queue = [0];
-  const opposite = [2, 3, 0, 1];
-  const delta = [
-    [-1, 0],
-    [0, 1],
-    [1, 0],
-    [0, -1]
-  ];
-
-  while (queue.length > 0) {
-    const cur = queue.shift();
-    if (cur === 24) return true;
-    const r = Math.floor(cur / 5);
-    const c = cur % 5;
-    const ports = getPipePorts(pbGridData[cur]);
-
-    for (const d of ports) {
-      const nr = r + delta[d][0];
-      const nc = c + delta[d][1];
-      if (nr < 0 || nr > 4 || nc < 0 || nc > 4) continue;
-      const nIdx = nr * 5 + nc;
-      if (visited.has(nIdx)) continue;
-      const nPorts = getPipePorts(pbGridData[nIdx]);
-      if (nPorts.has(opposite[d])) {
-        visited.add(nIdx);
-        queue.push(nIdx);
-      }
-    }
-  }
-  return false;
 }
 
 function getConnectedSet() {
   const visited = new Set([0]);
   const queue = [0];
   const opposite = [2, 3, 0, 1];
-  const delta = [
-    [-1, 0],
-    [0, 1],
-    [1, 0],
-    [0, -1]
-  ];
+  const delta = [[-1, 0], [0, 1], [1, 0], [0, -1]];
   while (queue.length > 0) {
     const cur = queue.shift();
     const r = Math.floor(cur / 5);
@@ -765,8 +1221,7 @@ function getConnectedSet() {
       if (nr < 0 || nr > 4 || nc < 0 || nc > 4) continue;
       const nIdx = nr * 5 + nc;
       if (visited.has(nIdx)) continue;
-      const nPorts = getPipePorts(pbGridData[nIdx]);
-      if (nPorts.has(opposite[d])) {
+      if (getPipePorts(pbGridData[nIdx]).has(opposite[d])) {
         visited.add(nIdx);
         queue.push(nIdx);
       }
@@ -782,19 +1237,18 @@ async function rotatePipe(idx) {
   haptic("impact", "light");
   renderPipeBridge();
 
-  if (isPipeSolved()) {
+  if (getConnectedSet().has(24)) {
     playTone("win");
     haptic("notify", "success");
     const res = await claimPuzzleReward("pipe_bridge", pbLevel, pbMoves);
-    const reward = res?.reward || 120;
-    el("pbMsg").textContent = t().puzzleWin(pbLevel, reward);
+    el("pbMsg").textContent = t().puzzleWin(pbLevel, res?.reward || 150);
     setTimeout(() => initPipeBridgeLevel(pbLevel + 1), 900);
   }
 }
 
 function renderPipeBridge() {
-  el("pbLevelTxt").textContent = lang === "zh" ? `第 ${pbLevel} 关` : `Lv.${pbLevel}`;
-  el("pbMovesTxt").textContent = lang === "zh" ? `旋转: ${pbMoves}` : `Rotates: ${pbMoves}`;
+  el("pbLevelTxt").textContent = `第 ${pbLevel} 关`;
+  el("pbMovesTxt").textContent = `旋转: ${pbMoves}`;
   const litSet = getConnectedSet();
   const grid = el("pbGrid");
 
@@ -895,10 +1349,12 @@ function renderAll() {
   el("roundBadge").textContent = `ROUND #${round.round_id}`;
   el("seedHashText").textContent = round.server_seed_hash || "--";
 
+  const detStat = (puzzleStats || []).find((p) => p.game_key === "detective_case");
   const loStat = (puzzleStats || []).find((p) => p.game_key === "lights_out");
   const pbStat = (puzzleStats || []).find((p) => p.game_key === "pipe_bridge");
-  el("statLightsOut").textContent = loStat ? `最高 Lv.${loStat.max_level}` : "首通 +120";
-  el("statPipeBridge").textContent = pbStat ? `最高 Lv.${pbStat.max_level}` : "首通 +120";
+  el("statDetective").textContent = detStat ? `已破 ${detStat.total_clears} 案` : "首破 +200";
+  el("statLightsOut").textContent = loStat ? `最高 Lv.${loStat.max_level}` : "首通 +150";
+  el("statPipeBridge").textContent = pbStat ? `最高 Lv.${pbStat.max_level}` : "首通 +150";
 
   const pool = Number(well.current_pool || 0);
   const goal = Number(well.trigger_threshold || 50000);
@@ -1089,8 +1545,8 @@ el("inviteBtn").addEventListener("click", () => {
   const tgId = state && state.user ? state.user.tg_id : 100001;
   const link = `https://t.me/Pinhuntbot/app?startapp=ref_${tgId}`;
   const shareText = lang === "zh"
-    ? "🕹️ 来 PinHunt 游戏大厅玩深海潜艇、破解锁阵和星桥管线，赚筹码冲深井奖池！"
-    : "🕹️ Join PinHunt Hub: Abyssal Sub, Lights Out & Pipe Bridge!";
+    ? "🕵️ 来 PinHunt 侦探与高阶逻辑大厅破案、破译密码、开深海潜艇赚筹码！"
+    : "🕵️ Join PinHunt Detective & Logic Hub: solve cases, crack ciphers & dive for jackpots!";
   if (tg && tg.openTelegramLink) {
     tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(shareText)}`);
   } else if (navigator.clipboard) {
