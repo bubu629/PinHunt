@@ -1,0 +1,12 @@
+name = "pinhunt"
+main = "worker/index.js"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "pinhunt-db"
+database_id = "a2016c5f-31bb-408c-b4cd-4a6b7d6dec7f"
