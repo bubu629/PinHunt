@@ -1876,3 +1876,166 @@ switchView("hub");
 fetchState();
 setInterval(fetchState, 1200);
 setInterval(updateActionButton, 80);
+
+/* ================= Phaser 破解锁阵 & 星桥管线动画舞台 ================= */
+let phaserLightsInstance = null;
+let phaserLightsScene = null;
+let phaserPipeInstance = null;
+let phaserPipeScene = null;
+
+class LightsPulseScene extends Phaser.Scene {
+  constructor() {
+    super("LightsPulseScene");
+  }
+
+  create() {
+    phaserLightsScene = this;
+    this.gfx = this.add.graphics();
+    const pGfx = this.make.graphics({ x: 0, y: 0, add: false });
+    pGfx.fillStyle(0x34d399, 1);
+    pGfx.fillCircle(4, 4, 4);
+    pGfx.generateTexture("lSpark", 8, 8);
+    pGfx.destroy();
+
+    this.sparks = this.add.particles(0, 0, "lSpark", {
+      emitting: false,
+      speed: { min: 30, max: 140 },
+      angle: { min: 0, max: 360 },
+      scale: { start: 0.85, end: 0 },
+      lifespan: 460
+    });
+  }
+
+  triggerToggleFx(idx, solved = false) {
+    const col = idx % 5;
+    const x = 60 + col * 85;
+    const y = 56;
+    this.sparks.setParticleTint(solved ? 0x34d399 : 0x22d3ee);
+    this.sparks.explode(solved ? 24 : 12, x, y);
+  }
+
+  update() {
+    const tSec = this.time.now / 1000;
+    const litCount = loBoard.filter(Boolean).length;
+    const ratio = litCount / 25;
+
+    this.gfx.clear();
+    this.gfx.fillStyle(0x0b111e, 1);
+    this.gfx.fillRect(0, 0, 460, 112);
+
+    // 能量进度光条
+    this.gfx.fillStyle(0x1e293b, 1);
+    this.gfx.fillRoundedRect(36, 46, 388, 18, 9);
+    this.gfx.fillStyle(ratio >= 1 ? 0x34d399 : 0x22d3ee, 0.85);
+    this.gfx.fillRoundedRect(36, 46, Math.max(18, 388 * ratio), 18, 9);
+
+    // 流动脉冲节点
+    const pulseX = 36 + ((tSec * 180) % 388);
+    this.gfx.fillStyle(0xfef08a, 0.9);
+    this.gfx.fillCircle(pulseX, 55, 5);
+  }
+}
+
+class PipeFlowScene extends Phaser.Scene {
+  constructor() {
+    super("PipeFlowScene");
+  }
+
+  create() {
+    phaserPipeScene = this;
+    this.gfx = this.add.graphics();
+    const pGfx = this.make.graphics({ x: 0, y: 0, add: false });
+    pGfx.fillStyle(0xfbbf24, 1);
+    pGfx.fillCircle(4, 4, 4);
+    pGfx.generateTexture("pSpark", 8, 8);
+    pGfx.destroy();
+
+    this.sparks = this.add.particles(0, 0, "pSpark", {
+      emitting: false,
+      speed: { min: 35, max: 145 },
+      angle: { min: 0, max: 360 },
+      scale: { start: 0.9, end: 0 },
+      lifespan: 480
+    });
+  }
+
+  triggerRotateFx(connected = false) {
+    this.sparks.setParticleTint(connected ? 0x34d399 : 0xfbbf24);
+    this.sparks.explode(connected ? 26 : 10, 230, 56);
+  }
+
+  update() {
+    const tSec = this.time.now / 1000;
+    const solved = typeof getConnectedSet === "function" && getConnectedSet().has(24);
+
+    this.gfx.clear();
+    this.gfx.fillStyle(0x0b111e, 1);
+    this.gfx.fillRect(0, 0, 460, 112);
+
+    // 输能主光缆
+    this.gfx.lineStyle(4, solved ? 0x34d399 : 0x334155, 0.85);
+    this.gfx.beginPath();
+    this.gfx.moveTo(40, 56);
+    this.gfx.lineTo(420, 56);
+    this.gfx.strokePath();
+
+    // 流动能量球
+    const speed = solved ? 260 : 90;
+    const bx = 40 + ((tSec * speed) % 380);
+    this.gfx.fillStyle(solved ? 0x6ee7b7 : 0xfbbf24, 1);
+    this.gfx.fillCircle(bx, 56, solved ? 7 : 5);
+  }
+}
+
+function mountLightsStage() {
+  if (phaserLightsInstance) return;
+  phaserLightsInstance = new Phaser.Game({
+    type: Phaser.AUTO,
+    parent: "phaserLights",
+    width: 460,
+    height: 112,
+    backgroundColor: "#0B111E",
+    scene: LightsPulseScene
+  });
+}
+
+function mountPipeStage() {
+  if (phaserPipeInstance) return;
+  phaserPipeInstance = new Phaser.Game({
+    type: Phaser.AUTO,
+    parent: "phaserPipe",
+    width: 460,
+    height: 112,
+    backgroundColor: "#0B111E",
+    scene: PipeFlowScene
+  });
+}
+
+const origSwitchView = switchView;
+switchView = function(viewName) {
+  origSwitchView(viewName);
+  if (viewName === "lights_out") mountLightsStage();
+  if (viewName === "pipe_bridge") mountPipeStage();
+};
+
+const origToggleLights = toggleLightsCross;
+toggleLightsCross = function(idx, countMove = true) {
+  origToggleLights(idx, countMove);
+  if (countMove && phaserLightsScene) {
+    const allOn = loBoard.every((v) => v === 1);
+    phaserLightsScene.triggerToggleFx(idx, allOn);
+    el("loStageHud").textContent = allOn
+      ? "⚡ 全盘灯阵已点亮！"
+      : `已点亮 ${loBoard.filter(Boolean).length} / 25 节点`;
+  }
+};
+
+const origRotatePipe = rotatePipe;
+rotatePipe = async function(idx) {
+  await origRotatePipe(idx);
+  const connected = getConnectedSet().has(24);
+  if (phaserPipeScene) phaserPipeScene.triggerRotateFx(connected);
+  el("pbStageHud").textContent = connected
+    ? "🌉 星桥已贯通 [起] → [终]！"
+    : `已点亮 ${getConnectedSet().size} 段管线 · 继续旋转接通终点`;
+};

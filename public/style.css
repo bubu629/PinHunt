@@ -964,3 +964,10 @@ body {
 .game-card:hover {
   border-color: rgba(34, 211, 238, 0.45);
 }
+
+#phaserLights, #phaserLights canvas,
+#phaserPipe, #phaserPipe canvas {
+  width: 100% !important;
+  height: 112px !important;
+  display: block;
+}

@@ -92,7 +92,7 @@
       </div>
     </section>
 
-    <!-- 板块 B：侦探档案 · 现场推理（带 Phaser 案情扫描舞台 + 卡牌化指认） -->
+    <!-- 板块 B：侦探档案 · 现场推理 -->
     <section id="viewDetective" class="game-view hidden">
       <div class="puzzle-panel">
         <div class="puzzle-head">
@@ -142,7 +142,6 @@
         <button class="sub-tab" data-lab-tab="kenken">🔢 KenKen 算术谜</button>
       </div>
 
-      <!-- C1: Mastermind 密码破译（带 Phaser 密码锁盘舞台） -->
       <div id="labMastermind" class="puzzle-panel">
         <div class="puzzle-head">
           <div>
@@ -174,7 +173,6 @@
         <div id="mmMsg" class="puzzle-msg"></div>
       </div>
 
-      <!-- C2: Hashi 桥梁网络连接 -->
       <div id="labHashi" class="puzzle-panel hidden">
         <div class="puzzle-head">
           <div>
@@ -190,7 +188,6 @@
         <div id="haMsg" class="puzzle-msg"></div>
       </div>
 
-      <!-- C3: KenKen 4x4 算术约束数独 -->
       <div id="labKenken" class="puzzle-panel hidden">
         <div class="puzzle-head">
           <div>
@@ -303,6 +300,10 @@
             <button id="loResetBtn" class="btn-mini">重置</button>
           </div>
         </div>
+        <div class="lab-stage-wrap">
+          <div id="phaserLights"></div>
+          <div id="loStageHud" class="lab-stage-hud">能量光栅已就绪 · 点击下方灯格翻转十字节点</div>
+        </div>
         <div id="loGrid" class="lo-grid"></div>
         <div id="loMsg" class="puzzle-msg"></div>
       </div>
@@ -320,6 +321,10 @@
             <span id="pbMovesTxt" class="badge">旋转: 0</span>
             <button id="pbResetBtn" class="btn-mini">重置</button>
           </div>
+        </div>
+        <div class="lab-stage-wrap">
+          <div id="phaserPipe"></div>
+          <div id="pbStageHud" class="lab-stage-hud">输能总线待机 · 贯通 [起] → [终] 激活星桥</div>
         </div>
         <div id="pbGrid" class="pb-grid"></div>
         <div id="pbMsg" class="puzzle-msg"></div>
